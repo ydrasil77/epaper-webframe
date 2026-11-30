@@ -21,6 +21,7 @@ Protocol (shared with web/usb.html):
 
 import argparse
 import glob
+import warnings
 import json
 import os
 import sys
@@ -36,6 +37,8 @@ try:
     from PIL import Image, ImageEnhance
 except ImportError:
     sys.exit("Pillow is missing: sudo pacman -S python-pillow")
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 W, H = 296, 128
 ROW = 37
@@ -141,7 +144,7 @@ def quantize(img, fit="cover", mode="bwr", dither=True, rotate=False,
     canvas.paste(img, ((W - nw) // 2, (H - nh) // 2))
 
     cf = (259 * (contrast + 255)) / (255 * (259 - contrast)) if contrast != -259 else 1
-    px = list(canvas.getdata())  # noqa: Pillow<14
+    px = list(canvas.getdata())
     buf = [0.0] * (W * H * 3)
     for i, (r, g, b) in enumerate(px):
         for k, v in enumerate((r, g, b)):
