@@ -10,6 +10,7 @@ static bool connectSta(uint32_t timeoutMs) {
   if (cfg.wifiSsid[0] == '\0') return false;
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // lower latency for HTTP uploads
+  WiFi.setAutoReconnect(true);
   WiFi.setHostname(cfg.hostname);
   Serial.printf("Wi-Fi: joining \"%s\"\n", cfg.wifiSsid);
   WiFi.begin(cfg.wifiSsid, cfg.wifiPass);

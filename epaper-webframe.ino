@@ -237,9 +237,32 @@ void setup() {
   epdSleep();
 }
 
+static uint32_t wifiDownSince = 0;
+
+// Recover from a dropped link (mesh roaming, AP reboot) without a power cycle.
+static void wifiWatchdog() {
+  if (cfg.mode != MODE_WIFI || wifiIsAp()) {
+    wifiDownSince = 0;
+    return;
+  }
+  if (WiFi.status() == WL_CONNECTED) {
+    wifiDownSince = 0;
+    return;
+  }
+  if (wifiDownSince == 0) {
+    wifiDownSince = millis();
+  } else if (millis() - wifiDownSince > 30000UL && !app.busy) {
+    wifiDownSince = 0;
+    Serial.println("Wi-Fi lost, reconnecting");
+    wifiReconnect();
+    if (cfg.showIp) app.pendingStatus = true;
+  }
+}
+
 void loop() {
   server.handleClient();
   usbLoop();
+  wifiWatchdog();
 
   // Commands queued by the BLE task
   if (app.cmdScan) {
