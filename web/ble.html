@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ePaper WebFrame - Bluetooth</title>
+<style>
+:root{--bg:#f4f1ea;--card:#fff;--ink:#1b1b1b;--mut:#6b675f;--red:#c8281e;--line:#ddd7cb}
+@media(prefers-color-scheme:dark){:root{--bg:#161513;--card:#22211e;--ink:#eee9df;--mut:#a39d91;--line:#3a3833}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{font-size:20px;margin:4px 0 2px}.sub{color:var(--mut);font-size:13px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.card h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 10px}
+canvas{width:100%;image-rendering:pixelated;border:1px solid var(--line);border-radius:6px;background:#fff;display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+label{font-size:13px;color:var(--mut)}
+input[type=text],select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px;font:inherit;flex:1;min-width:120px}
+button{font:inherit;border:0;border-radius:8px;padding:9px 14px;background:var(--ink);color:var(--bg);cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.red{background:var(--red);color:#fff}
+button:disabled{opacity:.45}
+#log{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;color:var(--mut);min-height:40px}
+#bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}
+#bar i{display:block;height:100%;width:0;background:var(--red);transition:width .1s}
+</style></head><body><main>
+<h1>ePaper <b style="color:var(--red)">Bluetooth</b></h1>
+<div class="sub">Chrome on Android or desktop. No Wi-Fi needed.</div>
+
+<div class="card"><h2>Connection</h2>
+<div class="row"><button id="bConn">Connect Bluetooth</button><span id="state" class="sub" style="margin:0">not connected</span></div>
+<div id="log"></div>
+</div>
+
+<div class="card"><h2>Wi-Fi</h2>
+<div class="row"><button class="alt" id="bScan">Scan networks</button>
+<select id="scan" style="display:none"></select></div>
+<div class="row"><input type="text" id="ssid" placeholder="Wi-Fi name"><input type="text" id="pass" placeholder="Password"></div>
+<div class="row"><button id="bJoin">Save and join</button>
+<button class="alt" id="bModeWifi">Wi-Fi mode</button>
+<button class="alt" id="bModeBle">Bluetooth only</button></div>
+</div>
+
+<div class="card"><h2>Picture</h2>
+<canvas id="cv" width="296" height="128"></canvas>
+<div class="row"><input type="file" id="file" accept="image/*"></div>
+<div class="row"><label>Colours</label>
+ <select id="mode"><option value="bwr">Black · White · Red</option><option value="bw">Black · White</option></select>
+ <label>Fit</label><select id="fit"><option value="cover">Fill</option><option value="contain">Whole image</option></select>
+ <label><input type="checkbox" id="dither" checked> Dither</label>
+ <label><input type="checkbox" id="rot"> Rotate</label>
+</div>
+<div class="row"><label style="width:70px">Brightness</label><input type="range" id="bri" min="-80" max="80" value="0" style="flex:1"></div>
+<div class="row"><label style="width:70px">Contrast</label><input type="range" id="con" min="-60" max="100" value="0" style="flex:1"></div>
+<div class="row"><button class="red" id="bShow">Send and show</button><button id="bAdd">Add as frame</button></div>
+<div id="bar"><i></i></div>
+</div>
+
+<div class="card"><h2>Control</h2>
+<div class="row"><label>Seconds per frame</label><input type="text" id="iv" value="30" style="max-width:90px">
+ <button class="red" id="bPlay">Play</button><button class="alt" id="bStop">Stop</button>
+ <button class="alt" id="bClr">Blank</button></div>
+</div>
+</main>
+<script>
+// ---- constants (must match config.h) ----
+const SVC='9e5d0001-3c17-4a6b-9f2e-1a7c5b8d0000',
+      STATUS='9e5d0002-3c17-4a6b-9f2e-1a7c5b8d0000',
+      CMD='9e5d0003-3c17-4a6b-9f2e-1a7c5b8d0000',
+      FRAME='9e5d0004-3c17-4a6b-9f2e-1a7c5b8d0000',
+      W=296,H=128,FB=9472;
+const $=id=>document.getElementById(id),cv=$('cv'),cx=cv.getContext('2d',{willReadFrequently:true});
+let dev=null,chCmd=null,chFrame=null,chStatus=null,src=null,msgs={},msgId=0,chunkSize=180;
+const log=t=>{$('log').textContent=t+'\n'+$('log').textContent.slice(0,1500)};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+// ---- image -> frame ----
+function drawSource(img){
+  cx.fillStyle='#fff';cx.fillRect(0,0,W,H);
+  if(img){const iw=img.displayWidth||img.naturalWidth||img.width,ih=img.displayHeight||img.naturalHeight||img.height;
+    const s=$('fit').value=='cover'?Math.max(W/iw,H/ih):Math.min(W/iw,H/ih);
+    const w=iw*s,h=ih*s;cx.imageSmoothingQuality='high';cx.drawImage(img,(W-w)/2,(H-h)/2,w,h);}
+}
+function quantize(){
+  const d=cx.getImageData(0,0,W,H),p=d.data,n=W*H,buf=new Float32Array(n*3);
+  const b=+$('bri').value,c=+$('con').value,cf=(259*(c+255))/(255*(259-c));
+  for(let i=0;i<n;i++)for(let k=0;k<3;k++)buf[i*3+k]=cf*(p[i*4+k]+b-128)+128;
+  const bwr=$('mode').value=='bwr',rk=1;
+  const pal=bwr?[[255,255,255],[0,0,0],[255,0,0]]:[[255,255,255],[0,0,0]];
+  const out=new Uint8Array(n),dith=$('dither').checked;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=y*W+x,r=buf[i*3],g=buf[i*3+1],bl=buf[i*3+2];let best=0,bd=1e12;
+    for(let k=0;k<pal.length;k++){let dr=r-pal[k][0],dg=g-pal[k][1],db=bl-pal[k][2];
+      let dd=dr*dr*.3+dg*dg*.59+db*db*.11;if(k==2)dd/=rk*rk+0.01;if(dd<bd){bd=dd;best=k}}
+    out[i]=best;
+    if(dith){const er=[r-pal[best][0],g-pal[best][1],bl-pal[best][2]];
+      const sp=(xx,yy,f)=>{if(xx<0||xx>=W||yy>=H)return;const j=(yy*W+xx)*3;for(let k=0;k<3;k++)buf[j+k]+=er[k]*f};
+      sp(x+1,y,7/16);sp(x-1,y+1,3/16);sp(x,y+1,5/16);sp(x+1,y+1,1/16);}
+  }
+  const rot=$('rot').checked,RB=37,P=RB*H,fb=new Uint8Array(P*2),img=cx.createImageData(W,H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const v=out[rot?(H-1-y)*W+(W-1-x):y*W+x],bi=y*RB+(x>>3),m=0x80>>(x&7);
+    if(v==1)fb[bi]|=m;else if(v==2)fb[P+bi]|=m;
+    const col=[[255,255,255],[0,0,0],[200,30,30]][v],o=(y*W+x)*4;img.data.set([...col,255],o);
+  }
+  cx.putImageData(img,0,0);return fb;
+}
+function loadImg(file){return new Promise((ok,err)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>ok(i);i.onerror=err;i.src=u;});}
+$('file').onchange=async e=>{if(!e.target.files[0])return;src=await loadImg(e.target.files[0]);drawSource(src);quantize();};
+['mode','fit','dither','rot','bri','con'].forEach(id=>$(id).addEventListener('input',()=>{drawSource(src);quantize();}));
+
+// ---- BLE plumbing ----
+dev=null;
+$('bConn').onclick=async()=>{
+  try{
+    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'EPaper'}],optionalServices:[SVC]});
+    dev.addEventListener('gattserverdisconnected',()=>{$('state').textContent='disconnected';});
+    const srv=await dev.gatt.connect();
+    const s=await srv.getPrimaryService(SVC);
+    chCmd=await s.getCharacteristic(CMD);
+    chFrame=await s.getCharacteristic(FRAME);
+    chStatus=await s.getCharacteristic(STATUS);
+    try{await chStatus.startNotifications();chStatus.addEventListener('characteristicvaluechanged',onNotify);}catch(e){}
+    $('state').textContent='connected to '+dev.name;
+    log('connected');
+  }catch(e){log('error: '+e.message);}
+};
+function onNotify(ev){
+  const v=new Uint8Array(ev.target.value.buffer);
+  if(v.length<4||v[0]!=0x4a)return;
+  const id=v[1],seq=v[2],tot=v[3],data=v.slice(4);
+  if(seq==0)msgs[id]=[];
+  if(msgs[id]){msgs[id].push(...data);
+    if(seq+1>=tot){const txt=new TextDecoder().decode(new Uint8Array(msgs[id]));delete msgs[id];
+      log('<- '+txt);try{onMessage(JSON.parse(txt));}catch(e){}}}
+}
+function onMessage(m){
+  if(m.scan){const sel=$('scan');sel.style.display='';if(m.scan.i==0)sel.innerHTML='';
+    const o=document.createElement('option');o.value=m.scan.ssid;o.textContent=m.scan.ssid+'  ('+m.scan.rssi+' dBm)';sel.appendChild(o);}
+  if(m.wifi)log('wifi: '+JSON.stringify(m.wifi));
+}
+async function cmd(obj){
+  const data=new TextEncoder().encode(JSON.stringify(obj));
+  await chCmd.writeValue(data);
+  await sleep(150);
+}
+// frame upload: 4-byte offset header + payload
+async function uploadFrame(fb){
+  let off=0;const bar=$('bar').firstElementChild;
+  while(off<fb.length){
+    const n=Math.min(chunkSize,fb.length-off);
+    const pkt=new Uint8Array(4+n);
+    new DataView(pkt.buffer).setUint32(0,off,true);
+    pkt.set(fb.subarray(off,off+n),4);
+    try{await chFrame.writeValue(pkt);off+=n;}
+    catch(e){ if(chunkSize>16){chunkSize=Math.max(16,chunkSize>>1);log('chunk -> '+chunkSize);} else throw e; }
+    bar.style.width=Math.round(off/fb.length*100)+'%';
+  }
+  bar.style.width='100%';
+}
+$('bShow').onclick=async()=>{try{if(!chFrame)return log('connect first');const fb=quantize();log('sending '+FB+' bytes...');await uploadFrame(fb);await cmd({cmd:'show'});}catch(e){log('error: '+e.message)}};
+$('bAdd').onclick=async()=>{try{if(!chFrame)return log('connect first');const fb=quantize();await uploadFrame(fb);await cmd({cmd:'add'});}catch(e){log('error: '+e.message)}};
+$('bClr').onclick=()=>cmd({cmd:'blank'});
+$('bPlay').onclick=()=>cmd({cmd:'play',interval:+$('iv').value||30});
+$('bStop').onclick=()=>cmd({cmd:'stop'});
+$('bJoin').onclick=()=>{const ssid=$('ssid').value.trim()||$('scan').value;if(!ssid)return log('enter a name');
+  cmd({cmd:'wifi',ssid:ssid,pass:$('pass').value});};
+$('bModeWifi').onclick=()=>cmd({cmd:'mode',value:'wifi'});
+$('bModeBle').onclick=()=>cmd({cmd:'mode',value:'ble'});
+$('bScan').onclick=()=>cmd({cmd:'scan'});
+$('scan').onchange=e=>{$('ssid').value=e.target.value;};
+drawSource(null);quantize();
+</script></body></html>

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ePaper WebFrame</title>
+<style>
+:root{--bg:#f4f1ea;--card:#fff;--ink:#1b1b1b;--mut:#6b675f;--red:#c8281e;--line:#ddd7cb}
+@media(prefers-color-scheme:dark){:root{--bg:#161513;--card:#22211e;--ink:#eee9df;--mut:#a39d91;--line:#3a3833}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{font-size:20px;margin:4px 0 2px}h1 b{color:var(--red)}
+.sub{color:var(--mut);font-size:13px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.card h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 10px}
+canvas{width:100%;image-rendering:pixelated;border:1px solid var(--line);border-radius:6px;background:#fff;display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+label{font-size:13px;color:var(--mut)}
+input[type=range]{flex:1;min-width:120px}
+input[type=text],input[type=number],select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px;font:inherit}
+input[type=text]{flex:1;min-width:140px}
+button{font:inherit;border:0;border-radius:8px;padding:9px 14px;background:var(--ink);color:var(--bg);cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.red{background:var(--red);color:#fff}
+button:disabled{opacity:.45}
+.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat div{background:var(--bg);border-radius:8px;padding:8px}
+.stat b{display:block;font-size:17px}.stat span{font-size:12px;color:var(--mut)}
+#msg{min-height:20px;font-size:13px;color:var(--mut);margin-top:8px}
+.file{flex:1}
+</style></head><body><main>
+<h1>ePaper <b>WebFrame</b></h1>
+<div class="sub">2.9" black / white / red · 296×128 · a refresh takes ~20 s</div>
+
+<div class="card"><h2>Device</h2>
+<div class="stat">
+ <div><b id="sBat">–</b><span>battery</span></div>
+ <div><b id="sState">–</b><span>screen</span></div>
+ <div><b id="sFrames">–</b><span>stored frames</span></div>
+</div>
+<div class="row"><label><input type="checkbox" id="showIp"> show address on screen at boot</label></div>
+</div>
+
+<div class="card"><h2>Network</h2>
+<div id="netInfo" class="sub" style="margin:0 0 8px">-</div>
+<div class="row"><input type="text" id="ssid" placeholder="Wi-Fi name">
+<input type="text" id="pass" placeholder="Password" autocomplete="off"></div>
+<div class="row"><button id="bWifi">Join network</button>
+<button class="alt" id="bBleMode">Bluetooth only</button>
+<button class="alt" id="bWifiMode">Wi-Fi mode</button></div>
+<div class="row"><a href="/ble" style="font-size:13px">Bluetooth remote page</a>
+<a href="/usb" style="font-size:13px">USB upload page</a></div>
+</div>
+
+<div class="card"><h2>Picture</h2>
+<canvas id="cv" width="296" height="128"></canvas>
+<div class="row"><input class="file" type="file" id="file" accept="image/*"></div>
+<div class="row"><label>Colours</label>
+ <select id="mode"><option value="bwr">Black · White · Red</option><option value="bw">Black · White</option></select>
+ <label>Fit</label><select id="fit"><option value="cover">Fill</option><option value="contain">Whole image</option></select>
+ <label><input type="checkbox" id="dither" checked> Dither</label>
+ <label><input type="checkbox" id="rot"> Rotate 180°</label>
+</div>
+<div class="row"><label style="width:70px">Brightness</label><input type="range" id="bri" min="-80" max="80" value="0"></div>
+<div class="row"><label style="width:70px">Contrast</label><input type="range" id="con" min="-60" max="100" value="0"></div>
+<div class="row"><label style="width:70px">Red pick</label><input type="range" id="redk" min="0" max="100" value="50"></div>
+<div class="row"><input type="text" id="txt" placeholder="Optional text on top">
+ <select id="tcol"><option value="#000">Black</option><option value="#f00">Red</option><option value="#fff">White</option></select>
+ <input type="number" id="tsize" value="28" min="8" max="120" style="width:64px">
+ <select id="tpos"><option value="c">Middle</option><option value="t">Top</option><option value="b">Bottom</option></select>
+</div>
+<div class="row">
+ <button class="red" id="bShow">Show now</button>
+ <button id="bAdd">Add as animation frame</button>
+</div>
+<div id="msg"></div>
+</div>
+
+<div class="card"><h2>Animation</h2>
+<div class="row"><input class="file" type="file" id="gif" accept="image/gif,image/webp,image/png,image/*" multiple></div>
+<div class="row"><label>Max frames from a GIF</label><input type="number" id="gmax" value="12" min="1" max="120" style="width:70px">
+ <button id="bGif" class="alt">Import as frames</button></div>
+<div class="row"><label>Seconds per frame</label><input type="number" id="iv" value="30" min="20" style="width:80px">
+ <button class="red" id="bPlay">Play</button><button class="alt" id="bStop">Stop</button>
+ <button class="alt" id="bClrF">Delete frames</button></div>
+<div class="row"><button class="alt" id="bClr">Blank screen</button><button class="alt" id="bInfo">Show address</button></div>
+</div>
+</main>
+<script>
+const W=296,H=128,$=id=>document.getElementById(id),cv=$('cv'),cx=cv.getContext('2d',{willReadFrequently:true});
+let src=null, frameBytes=null;
+const msg=t=>$('msg').textContent=t;
+const api=(p,body)=>fetch(p,{method:'POST',body}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j});
+
+function drawSource(img){
+  cx.fillStyle='#fff';cx.fillRect(0,0,W,H);
+  if(img){const iw=img.displayWidth||img.naturalWidth||img.width,ih=img.displayHeight||img.naturalHeight||img.height;
+    const s=$('fit').value=='cover'?Math.max(W/iw,H/ih):Math.min(W/iw,H/ih);
+    const w=iw*s,h=ih*s;cx.imageSmoothingQuality='high';cx.drawImage(img,(W-w)/2,(H-h)/2,w,h);}
+  const t=$('txt').value;if(t){const sz=+$('tsize').value;cx.font=`bold ${sz}px system-ui,sans-serif`;
+    cx.textAlign='center';cx.textBaseline='middle';const y={t:sz*.6+4,c:H/2,b:H-sz*.6-4}[$('tpos').value];
+    if($('tcol').value!='#fff'){cx.lineWidth=Math.max(2,sz/8);cx.strokeStyle='#fff';cx.strokeText(t,W/2,y);}
+    cx.fillStyle=$('tcol').value;cx.fillText(t,W/2,y);}
+}
+
+// Convert canvas to 3-colour + packed planes. Returns Uint8Array(9472): black plane then red plane.
+function quantize(){
+  const d=cx.getImageData(0,0,W,H),p=d.data,n=W*H,buf=new Float32Array(n*3);
+  const b=+$('bri').value,c=+$('con').value,cf=(259*(c+255))/(255*(259-c));
+  for(let i=0;i<n;i++)for(let k=0;k<3;k++)buf[i*3+k]=cf*(p[i*4+k]+b-128)+128;
+  const bwr=$('mode').value=='bwr',rk=+$('redk').value/50;
+  const pal=bwr?[[255,255,255],[0,0,0],[255,0,0]]:[[255,255,255],[0,0,0]];
+  const out=new Uint8Array(n),dith=$('dither').checked;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=y*W+x,r=buf[i*3],g=buf[i*3+1],bl=buf[i*3+2];let best=0,bd=1e12;
+    for(let k=0;k<pal.length;k++){let dr=r-pal[k][0],dg=g-pal[k][1],db=bl-pal[k][2];
+      let dd=dr*dr*.3+dg*dg*.59+db*db*.11;if(k==2)dd/=rk*rk+0.01;if(dd<bd){bd=dd;best=k}}
+    out[i]=best;
+    if(dith){const er=[r-pal[best][0],g-pal[best][1],bl-pal[best][2]];
+      const sp=(xx,yy,f)=>{if(xx<0||xx>=W||yy>=H)return;const j=(yy*W+xx)*3;for(let k=0;k<3;k++)buf[j+k]+=er[k]*f};
+      sp(x+1,y,7/16);sp(x-1,y+1,3/16);sp(x,y+1,5/16);sp(x+1,y+1,1/16);}
+  }
+  const rot=$('rot').checked,RB=37,P=RB*H,fb=new Uint8Array(P*2),img=cx.createImageData(W,H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const v=out[rot?(H-1-y)*W+(W-1-x):y*W+x],bi=y*RB+(x>>3),m=0x80>>(x&7);
+    if(v==1)fb[bi]|=m;else if(v==2)fb[P+bi]|=m;
+    const col=[[255,255,255],[0,0,0],[200,30,30]][v],o=(y*W+x)*4;img.data.set([...col,255],o);
+  }
+  cx.putImageData(img,0,0);return fb;
+}
+
+function render(){drawSource(src);frameBytes=quantize();}
+function loadImg(file){return new Promise((ok,err)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>ok(i);i.onerror=err;i.src=u;});}
+$('file').onchange=async e=>{if(!e.target.files[0])return;src=await loadImg(e.target.files[0]);render();};
+['mode','fit','dither','rot','bri','con','redk','txt','tcol','tsize','tpos'].forEach(id=>$(id).addEventListener('input',render));
+
+
+// Upload a 9472-byte frame in 2 KB pieces: a single large POST can exceed
+// the small HTTP receive window of the device on a weak Wi-Fi link.
+async function sendFrame(fb,url){
+  const CH=1536;
+  const b64=(u8)=>{let s='';for(let i=0;i<u8.length;i++)s+=String.fromCharCode(u8[i]);return btoa(s);};
+  for(let off=0;off<fb.length;off+=CH){
+    const r=await fetch('/api/frame/chunk?off='+off,{method:'POST',headers:{'Content-Type':'text/plain'},
+      body:b64(fb.subarray(off,off+CH))});
+    if(!r.ok) throw new Error('chunk '+off);
+  }
+  const r=await fetch(url,{method:'POST'});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error||r.status);
+  return j;
+}
+
+const blob=b=>{const f=new FormData();f.append('f',new Blob([b],{type:'application/octet-stream'}),'frame.bin');return f;};
+$('bShow').onclick=async()=>{render();try{await sendFrame(frameBytes,'/api/show');msg('Sent – the screen will flash for ~20 s.');}catch(e){msg('Error: '+e.message)}poll();};
+$('bAdd').onclick=async()=>{render();try{const j=await sendFrame(frameBytes,'/api/frames');msg('Frame stored ('+j.frames+' total).');}catch(e){msg('Error: '+e.message)}poll();};
+
+// GIF / multi-image import → frames
+async function* frames(files,max){
+  if(files.length==1&&'ImageDecoder' in window&&/gif|webp|png/.test(files[0].type)){
+    const dec=new ImageDecoder({data:files[0].stream(),type:files[0].type});await dec.tracks.ready;
+    const total=dec.tracks.selectedTrack.frameCount||1,step=Math.max(1,Math.ceil(total/max));
+    for(let i=0;i<total;i+=step){const {image}=await dec.decode({frameIndex:i});yield image;image.close();}
+  } else for(const f of [...files].slice(0,max)) yield await loadImg(f);
+}
+$('bGif').onclick=async()=>{const fs=$('gif').files;if(!fs.length)return msg('Choose a GIF or several images first.');
+  $('bGif').disabled=true;let n=0;
+  try{for await(const img of frames(fs,+$('gmax').value)){drawSource(img);const fb=quantize();await sendFrame(fb,'/api/frames');msg('Uploaded frame '+(++n));}
+    msg(n+' frames stored. Press Play.');}catch(e){msg('Error: '+e.message)}
+  $('bGif').disabled=false;poll();};
+
+$('bPlay').onclick=()=>api('/api/play?interval='+$('iv').value).then(()=>msg('Playing.')).catch(e=>msg('Error: '+e.message)).then(poll);
+$('bStop').onclick=()=>api('/api/stop').then(poll);
+$('bClrF').onclick=()=>confirm('Delete all stored frames?')&&api('/api/frames/clear').then(()=>msg('Frames deleted.')).then(poll);
+$('bClr').onclick=()=>api('/api/clear').then(()=>msg('Clearing screen…')).then(poll);
+$('bInfo').onclick=()=>api('/api/info').then(poll);
+$('showIp').onchange=e=>api('/api/settings?showIp='+(e.target.checked?1:0));
+
+async function poll(){try{const s=await (await fetch('/api/status')).json();
+  $('sBat').textContent=s.pct<0?'USB':s.pct+'% · '+s.vbat.toFixed(2)+'V';
+  $('sState').textContent=s.busy?'refreshing':(s.playing?'playing':'idle');
+  $('sFrames').textContent=s.frames+' / '+s.maxFrames;$('showIp').checked=s.showIp;
+  $('netInfo').textContent=(s.mode=='ble'?'Bluetooth only, Wi-Fi radio off':(s.ap?'Access point "'+s.ssid+'" - '+s.ip:'Joined "'+s.ssid+'" - '+s.ip))
+    +'  |  USB '+(s.usb?'ready':'not connected')+'  |  BLE '+(s.ble?'on':'off');
+  $('iv').min=s.minInterval;if(document.activeElement!=$('iv'))$('iv').value=s.interval;}catch(e){}}
+poll();setInterval(poll,4000);render();
+</script>
+<script>
+const jurl=(u)=>fetch(u,{method:'POST'}).then(r=>r.json());
+$('bWifi').onclick=()=>{const ssid=$('ssid').value.trim();if(!ssid)return msg('Enter the Wi-Fi name');
+  fetch('/api/wifi',{method:'POST',body:new URLSearchParams({ssid:ssid,pass:$('pass').value})})
+    .then(r=>r.json()).then(j=>{msg(j.ok?'Saved. Reconnecting now.':'Error: '+(j.error||'failed'));poll();})
+    .catch(e=>msg('Error: '+e.message));};
+$('bBleMode').onclick=()=>jurl('/api/mode?ble=1').then(()=>{msg('Bluetooth-only mode. Wi-Fi is stopped.');poll();});
+$('bWifiMode').onclick=()=>jurl('/api/mode?ble=0').then(()=>{msg('Wi-Fi mode.');poll();});
+</script>
+</body></html>

@@ -1,0 +1,5 @@
+build/
+.vscode/
+*.bin
+*.bak-*
+__pycache__/

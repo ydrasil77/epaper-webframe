@@ -1,0 +1,299 @@
+# ePaper WebFrame
+
+Firmware for the ESP32-C3 e-paper picture frame (2.9", 296×128, black/white/red).
+It keeps the original web interface and adds three ways to reach the frame:
+
+| Interface | What it is for |
+|---|---|
+| Wi-Fi | Upload pictures and control the frame from any browser |
+| Bluetooth LE | Change the home network, or run the frame with no Wi-Fi at all |
+| USB-C | Upload pictures with no network, over a serial link |
+
+The panel always shows its address and its active links after boot.
+
+---
+
+## 1. Hardware
+
+| Signal | GPIO | Note |
+|---|---|---|
+| SCK | 4 | panel clock |
+| MOSI | 6 | panel data |
+| CS | 7 | chip select |
+| DC | 1 | command / data |
+| RST | 10 | panel reset |
+| BUSY | 3 | panel busy input |
+| PWR | 8 | panel power switch, active HIGH |
+| BAT | 0 | battery ADC (ADC1 channel 0) |
+
+These values were recovered from the original firmware image by disassembly
+(`SPI.begin(4, -1, 6, 7)` and the panel object constructor). They live in
+`config.h`; change them there if your board is wired differently.
+
+Controller: SSD1680 class, driver `GxEPD2_290_C90c`. A full refresh takes about
+20 s.
+
+### ESP32-C3 limitation
+
+The ESP32-C3 has **no USB-OTG** (`SOC_USB_SERIAL_JTAG_SUPPORTED` only). A USB
+network adapter or a USB drive is therefore impossible on this chip. The USB-C
+port provides a serial channel instead, which the uploader tools use.
+
+---
+
+## 2. Build
+
+Tools used: Arduino CLI 1.5 or newer, core `esp32:esp32` **3.3.12**.
+
+```bash
+arduino-cli core install esp32:esp32@3.3.12
+arduino-cli lib install "GxEPD2" "Adafruit GFX Library" "Adafruit BusIO" "ArduinoJson"
+
+arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=no_ota" .
+arduino-cli upload  -p /dev/ttyACM0 \
+  --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=no_ota" .
+```
+
+`PartitionScheme=no_ota` gives a 2 MB application partition and 1.9 MB LittleFS.
+OTA is not used; updates go over USB.
+
+### Serial permissions
+
+The device node is owned by `root:uucp`. Add yourself once, then log in again:
+
+```bash
+sudo usermod -aG uucp "$USER"
+```
+
+A udev rule with `MODE="0666"` for Espressif `303a` devices is also installed on
+this machine (`/etc/udev/rules.d/99-esp32.rules`).
+
+### Web pages
+
+`web/*.html` are embedded into `webui.h` at build time. After you edit a page:
+
+```bash
+python3 tools/embed.py
+```
+
+---
+
+## 3. Wi-Fi
+
+On boot the frame joins the saved network. If there is no saved network, or the
+join fails, it starts an access point:
+
+* SSID `EPaper-Frame`, password `epaper123`
+* address `http://192.168.4.1`
+
+When it joins a network it is reachable at `http://epaper.local` and at its IP.
+
+### HTTP API
+
+All endpoints of the original firmware are unchanged.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | web interface |
+| GET | `/ble`, `/usb` | Bluetooth and USB helper pages |
+| GET | `/api/status` | JSON state |
+| POST | `/api/frame/chunk?off=N` | frame piece, base64 body (see below) |
+| POST | `/api/show` | show the assembled frame |
+| POST | `/api/frames` | store the assembled frame in the animation |
+| GET | `/api/frames/clear` | delete all frames |
+| GET | `/api/play?interval=30` | start the animation |
+| GET | `/api/stop` | stop the animation |
+| GET | `/api/clear` | blank the panel |
+| GET | `/api/info` | draw the status page |
+| GET | `/api/settings?showIp=1` | draw the status page at boot |
+| POST | `/api/wifi` | form fields `ssid`, `pass` |
+| POST | `/api/mode` | query `ble=0\|1` |
+
+Frames are uploaded in 1536-byte pieces with base64 bodies:
+
+```
+POST /api/frame/chunk?off=0      body: base64(frame[0..1535])
+POST /api/frame/chunk?off=1536   body: base64(frame[1536..3071])
+...
+POST /api/show
+```
+
+Base64 is required because the web server passes POST bodies through a C string,
+which truncates binary data at the first zero byte. The pieces also keep each
+request below the 5 s body-read window of the web server.
+
+### Frame format
+
+9472 bytes, two planes of 4736 bytes:
+
+* plane 1 (`0 .. 4735`) black pixels
+* plane 2 (`4736 .. 9471`) red pixels
+* row = 37 bytes, top row first, most significant bit = leftmost pixel
+
+---
+
+## 4. Bluetooth
+
+The frame always advertises as `EPaper-Frame`.
+
+| Role | UUID |
+|---|---|
+| Service | `9e5d0001-3c17-4a6b-9f2e-1a7c5b8d0000` |
+| Status (notify) | `9e5d0002-3c17-4a6b-9f2e-1a7c5b8d0000` |
+| Command (write) | `9e5d0003-3c17-4a6b-9f2e-1a7c5b8d0000` |
+| Frame (write) | `9e5d0004-3c17-4a6b-9f2e-1a7c5b8d0000` |
+| Info (read) | `9e5d0005-3c17-4a6b-9f2e-1a7c5b8d0000` |
+
+### Commands
+
+Write JSON to the command characteristic:
+
+```json
+{"cmd":"status"}
+{"cmd":"scan"}
+{"cmd":"wifi","ssid":"MyNet","pass":"secret"}
+{"cmd":"mode","value":"wifi"}
+{"cmd":"mode","value":"ble"}
+{"cmd":"show"}
+{"cmd":"add"}
+{"cmd":"blank"}
+{"cmd":"play","interval":30}
+{"cmd":"stop"}
+{"cmd":"info"}
+```
+
+Answers arrive as notifications. Each notification is
+`0x4A, messageId, sequence, totalChunks, up to 15 bytes of JSON`.
+Reassemble by `messageId`; the message is complete when
+`sequence + 1 == totalChunks`. 15-byte pieces work at the minimum ATT MTU of 23.
+
+`{"cmd":"scan"}` returns one message per network:
+
+```json
+{"scanCount":13}
+{"scan":{"i":0,"n":13,"ssid":"MESH","rssi":-68,"enc":3}}
+```
+
+### Frame transfer over BLE
+
+Each write to the frame characteristic is `uint32 offset (little endian)` plus
+payload. Start at offset 0 to reset the buffer. When 9472 bytes have arrived,
+send `{"cmd":"show"}` or `{"cmd":"add"}`.
+
+### Pages
+
+* `/ble` on the frame: Web Bluetooth remote (Chrome on Android or desktop).
+  It needs Wi-Fi or USB to load the page once; bookmark it afterwards. iPhone
+  and Safari do not support Web Bluetooth.
+* `web/ble.html` in this repository is the same page.
+
+Bluetooth-only mode stops the Wi-Fi radio. Pictures then go over BLE, and the
+status page shows `OFFLINE` plus the Bluetooth name.
+
+---
+
+## 5. USB
+
+The frame speaks a small framed protocol on `/dev/ttyACM0` (115200 baud):
+
+```
+request : 'E' 'F' type len_lo len_hi payload crc_lo crc_hi
+response: same, with type | 0x80
+crc     : CRC-16/CCITT-FALSE over type, len_lo, len_hi, payload
+```
+
+| Type | Meaning |
+|---|---|
+| 1 | info |
+| 2 | show frame (payload = 9472 bytes) |
+| 3 | add frame |
+| 4 | blank |
+| 5 | play (payload = interval, 2 bytes LE) |
+| 6 | stop |
+| 7 | status page |
+| 8 | settings (JSON) |
+| 9 | Wi-Fi (JSON `{"ssid":..,"pass":..}`) |
+| 10 | mode (JSON `{"mode":"wifi"\|"ble"}`) |
+| 11 | reboot |
+
+### Command line tool
+
+```bash
+tools/epaper-usb info
+tools/epaper-usb show photo.jpg
+tools/epaper-usb show photo.jpg --fit contain --no-dither --rotate
+tools/epaper-usb add frame1.png
+tools/epaper-usb play --interval 30
+tools/epaper-usb stop
+tools/epaper-usb blank
+tools/epaper-usb wifi --ssid MyNet --password-file /run/secrets/wifi
+tools/epaper-usb mode ble
+tools/epaper-usb status-screen
+tools/epaper-usb reboot
+```
+
+Requirements: `python-pyserial`, `python-pillow`.
+
+### Browser tool
+
+`/usb` on the frame, or `web/usb.html`, uses Web Serial. Chrome or Edge on
+desktop only; Android and Safari do not support Web Serial.
+
+---
+
+## 6. Status page
+
+Shown at boot when `showIp` is set, and on demand (`/api/info`, `USB type 7`):
+
+```
+ePaper WebFrame              v2.0.0
+192.168.68.61
+Wi-Fi : MESH  (epaper.local)
+USB   : connected - upload ready
+BLE   : EPaper-Frame
+Batt  : USB power
+```
+
+With no Wi-Fi it shows `AP MODE` and the access-point credentials. In
+Bluetooth-only mode it shows `OFFLINE`.
+
+---
+
+## 7. Repository layout
+
+```
+config.h              pins, UUIDs, limits
+epaper-webframe.ino   setup, HTTP routes, main loop
+app.cpp/.h            state, animation, status page data
+epd.cpp/.h            panel driver and status rendering
+store.cpp/.h          settings (NVS) and frames (LittleFS)
+netwifi.cpp/.h        station, access point, mDNS
+ble_epaper.cpp/.h     GATT service, provisioning, scan
+usb_link.cpp/.h       USB serial protocol
+webui.h               generated from web/*.html
+web/                  index.html, ble.html, usb.html
+tools/embed.py        regenerate webui.h
+tools/epaper-usb      command line uploader
+```
+
+---
+
+## 8. Troubleshooting
+
+**The panel stays white.** Check the pin table in `config.h`. If the image is
+mirrored or shifted, adjust `setRotation()` in `epd.cpp`.
+
+**No serial permission.** `sudo chmod 666 /dev/ttyACM0` for the current session,
+or add your user to `uucp` and log in again.
+
+**The frame falls back to the access point.** The join failed. Connect to
+`EPaper-Frame` (password `epaper123`), open `http://192.168.4.1`, and set the
+network again. The serial log prints the reason.
+
+**Restore the original firmware.** The original image is stored outside this
+repository, in `~/epaper-firmware-backup/` (it contains the old Wi-Fi
+credentials, so it is not published):
+
+```bash
+esptool --port /dev/ttyACM0 write-flash 0x0 fw-original-2026-11-30.bin
+```
