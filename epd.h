@@ -16,6 +16,11 @@ struct StatusInfo {
   int pct;          // -1 when unknown
 };
 
+// Optional: called while the panel refresh is in progress, so the USB link
+// and the web server stay responsive.
+extern void (*epdIdleHook)();
+extern char epdLog[192];
+
 void epdBegin();
 void epdSleep();
 void epdPower(bool on);

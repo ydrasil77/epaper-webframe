@@ -30,8 +30,19 @@ These values were recovered from the original firmware image by disassembly
 (`SPI.begin(4, -1, 6, 7)` and the panel object constructor). They live in
 `config.h`; change them there if your board is wired differently.
 
-Controller: SSD1680 class, driver `GxEPD2_290_C90c`. A full refresh takes about
-20 s.
+Controller: SSD1680 class (GDEM029C90), driver `GxEPD2_290_C90c`.
+
+Two properties of this module matter for the driver:
+
+* **Native geometry is 128x296 portrait.** Pictures are kept at 296x128
+  landscape everywhere; `epd.cpp` calls `setRotation(1)` and draws pixel by
+  pixel, so GxEPD2 performs the rotation into the panel buffer.
+* **The BUSY line never asserts** on this board (it reads low even during a
+  refresh). The driver therefore cannot wait on it and holds the power rail for
+  a fixed 20 s after starting a refresh. The USB link and the web server are
+  serviced during that wait.
+
+A full refresh takes about 20 s.
 
 ### ESP32-C3 limitation
 
@@ -289,6 +300,14 @@ or add your user to `uucp` and log in again.
 **The frame falls back to the access point.** The join failed. Connect to
 `EPaper-Frame` (password `epaper123`), open `http://192.168.4.1`, and set the
 network again. The serial log prints the reason.
+
+**The frame disappears from the network.** On a mesh network with several access
+points the link can stall while the device still reports a connection. Reboot
+it (`tools/epaper-usb reboot`, or unplug and replug); it rejoins automatically.
+
+**The panel shows a stale picture.** Check `tools/epaper-usb info`: the `epd`
+field reports the duration of the last refresh (about 20000 ms when the panel
+was driven). A zero or very short value means the refresh did not run.
 
 **Restore the original firmware.** The original image is stored outside this
 repository, in `~/epaper-firmware-backup/` (it contains the old Wi-Fi

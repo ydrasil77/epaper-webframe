@@ -76,7 +76,8 @@ static void handle(uint8_t type, const uint8_t *p, uint16_t n) {
       StatusInfo st = appStatusInfo();
       String j = String("{\"name\":\"") + FW_NAME + "\",\"version\":\"" + FW_VERSION + "\"" +
                  ",\"ip\":\"" + st.ip + "\",\"mode\":\"" + (cfg.mode == MODE_BLE ? "ble" : "wifi") + "\"" +
-                 ",\"frames\":" + String(frameCount()) + ",\"free\":" + String((unsigned)(storeTotal() - storeUsed())) + "}";
+                 ",\"frames\":" + String(frameCount()) + ",\"free\":" + String((unsigned)(storeTotal() - storeUsed())) +
+                 ",\"epd\":\"" + String(epdLog) + "\"}";
       reply(j, type);
       break;
     }

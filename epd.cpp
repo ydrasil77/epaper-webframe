@@ -1,54 +1,92 @@
+// epd.cpp - 2.9" 296x128 black/white/red panel (GDEM029C90).
+//
+// GxEPD2 addresses this panel as 128x296 portrait. We keep every picture
+// landscape (296x128) and let GxEPD2 rotate it: setRotation(1) makes the
+// logical canvas 296x128, and drawPixel() maps each pixel into the panel's
+// native buffer.
+
 #include "epd.h"
-
-#include <GxEPD2_3C.h>
-#include <epd3c/GxEPD2_290_C90c.h>
 #include <Adafruit_GFX.h>
+#include <GxEPD2_3C.h>
 
-// 2.9", 296x128, black/white/red, SSD1680 controller.
 GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT> display(
     GxEPD2_290_C90c(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
 
 static bool s_inited = false;
+char epdLog[192] = "";
+void (*epdIdleHook)() = nullptr;
 
 void epdPower(bool on) {
   pinMode(EPD_PWR, OUTPUT);
-  digitalWrite(EPD_PWR, on ? HIGH : LOW);
+  digitalWrite(EPD_PWR, on ? LOW : HIGH);  // active low: LOW powers the panel
+}
+
+// A fresh GxEPD2 instance does not reset the panel on its first init, so a
+// panel left in deep sleep would ignore every command. Pulse the reset line.
+static void hwReset() {
+  pinMode(EPD_RST, OUTPUT);
+  digitalWrite(EPD_RST, HIGH);
+  delay(30);
+  digitalWrite(EPD_RST, LOW);
+  delay(30);
+  digitalWrite(EPD_RST, HIGH);
+  delay(60);
 }
 
 void epdBegin() {
   epdPower(true);
   delay(50);
+  hwReset();
   SPI.begin(EPD_SCK, -1, EPD_MOSI, EPD_CS);
-}
-
-// Wake the panel on demand; refresh() hibernates and cuts power again.
-static void ensureInit() {
-  if (s_inited) return;
   display.init(115200, true, 2, false);
-  display.setRotation(0);
+  display.setRotation(1);          // logical 296x128
   display.setFullWindow();
   s_inited = true;
 }
 
 void epdSleep() {
+  if (!s_inited) return;
+  display.hibernate();
   s_inited = false;
-  epdPower(false);
 }
 
-static void refresh(const uint8_t *black, const uint8_t *red) {
-  ensureInit();
+static void drawPlanes(const uint8_t *black, const uint8_t *red) {
+  if (!s_inited) {
+    hwReset();
+    display.init(115200, true, 2, false);
+    display.setRotation(1);
+    s_inited = true;
+  }
   display.setFullWindow();
-  display.writeImage(black, red, 0, 0, EPD_W, EPD_H);
-  display.display(false);  // blocking, ~15-20 s for this panel
+  display.fillScreen(GxEPD_WHITE);
+  for (int y = 0; y < EPD_H; y++) {
+    const uint8_t *brow = black + y * FRAME_ROW_BYTES;
+    const uint8_t *rrow = red + y * FRAME_ROW_BYTES;
+    for (int x = 0; x < EPD_W; x++) {
+      uint8_t m = 0x80 >> (x & 7);
+      if (rrow[x >> 3] & m) {
+        display.drawPixel(x, y, GxEPD_RED);
+      } else if (brow[x >> 3] & m) {
+        display.drawPixel(x, y, GxEPD_BLACK);
+      }
+    }
+  }
+  uint32_t t0 = millis();
+  display.display(false);
+  // The busy line of this module never asserts, so the driver returns at once.
+  // Hold the power and the bus for the panel's own cycle (~20 s) and keep the
+  // USB link and the web server serviced meanwhile.
+  while (millis() - t0 < 20000) {
+    delay(10);
+    if (epdIdleHook) epdIdleHook();
+  }
   display.hibernate();
-  s_inited = false;      // next refresh calls init() again (wakes the panel)
-  epdPower(false);       // cut panel power between refreshes
+  s_inited = false;
+  snprintf(epdLog, sizeof(epdLog), "refresh %lu ms", (unsigned long)(millis() - t0));
 }
 
 void epdShowFrame(const uint8_t *frame) {
-  epdPower(true);
-  delay(30);
-  refresh(frame, frame + FRAME_PLANE_BYTES);
+  drawPlanes(frame, frame + FRAME_PLANE_BYTES);
 }
 
 void epdClear() {
@@ -62,19 +100,16 @@ void epdShowStatus(const StatusInfo &st) {
   GFXcanvas1 red(EPD_W, EPD_H);
   black.fillScreen(0);
   red.fillScreen(0);
-  black.setTextWrap(false);
-  red.setTextWrap(false);
 
-  // Title
   black.setTextSize(2);
   black.setCursor(4, 4);
   black.print(FW_NAME);
+
   red.setTextSize(1);
-  red.setCursor(EPD_W - 40, 8);
+  red.setCursor(EPD_W - 38, 8);
   red.print("v");
   red.print(FW_VERSION);
 
-  // Big address / mode line
   black.setTextSize(3);
   black.setCursor(4, 26);
   if (st.wifiSta) {
@@ -126,5 +161,8 @@ void epdShowStatus(const StatusInfo &st) {
     black.print("%");
   }
 
-  refresh(black.getBuffer(), red.getBuffer());
+  static uint8_t fb[FRAME_BYTES];
+  memcpy(fb, black.getBuffer(), FRAME_PLANE_BYTES);
+  memcpy(fb + FRAME_PLANE_BYTES, red.getBuffer(), FRAME_PLANE_BYTES);
+  epdShowFrame(fb);
 }

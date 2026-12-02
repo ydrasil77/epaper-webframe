@@ -212,6 +212,10 @@ void setup() {
 
   epdBegin();
   appBegin();
+  epdIdleHook = []() {
+    usbLoop();
+    server.handleClient();
+  };
 
   if (cfg.mode == MODE_BLE) {
     WiFi.mode(WIFI_STA);
@@ -233,8 +237,6 @@ void setup() {
   }
   Serial.printf("USB upload ready, BLE name: %s\n", BLE_NAME_DEFAULT);
 
-  // Panel stays powered down (retaining its image) until a refresh is queued.
-  epdSleep();
 }
 
 static uint32_t wifiDownSince = 0;

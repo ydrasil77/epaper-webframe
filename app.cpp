@@ -117,6 +117,7 @@ String appStatusJson() {
   j += ",\"host\":\"" + String(cfg.hostname) + "\"";
   j += ",\"usb\":" + String(st.usbOn ? "true" : "false");
   j += ",\"ble\":" + String(st.bleOn ? "true" : "false");
+  j += ",\"epd\":\"" + String(epdLog) + "\"";
   j += "}";
   return j;
 }
