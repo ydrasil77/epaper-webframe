@@ -1,6 +1,8 @@
 #include "app.h"
 #include "store.h"
 #include "netwifi.h"
+#include "screens.h"
+#include "weather.h"
 
 #include <driver/usb_serial_jtag.h>
 
@@ -10,7 +12,6 @@ static int batteryPct(float v) {
   if (v < 3.0f) return -1;
   if (v >= 4.15f) return 100;
   if (v <= 3.30f) return 0;
-  // simple piecewise LiPo curve
   static const float volts[] = {3.30f, 3.50f, 3.70f, 3.85f, 4.00f, 4.15f};
   static const int pcts[] = {0, 10, 35, 60, 85, 100};
   for (int i = 1; i < 6; i++) {
@@ -25,8 +26,6 @@ static int batteryPct(float v) {
 void appBegin() {
   app.frame = (uint8_t *)calloc(1, FRAME_BYTES);
   app.hasFrame = false;
-  app.pendingShow = false;
-  app.pendingStatus = cfg.showIp;
   app.busy = false;
   app.playing = cfg.playing;
   app.interval = cfg.interval;
@@ -34,16 +33,19 @@ void appBegin() {
   app.playIndex = 0;
   app.bleConnected = false;
   app.cmdWifi = app.cmdMode = app.cmdScan = false;
-  app.cmdModeVal = MODE_WIFI;
+  app.cmdModeVal = 0;
   app.cmdSsid[0] = 0;
   app.cmdPass[0] = 0;
+  screensBegin();
 }
 
 void appShow(const uint8_t *fb) {
   if (!app.frame) return;
   if (fb != app.frame) memcpy(app.frame, fb, FRAME_BYTES);
   app.hasFrame = true;
-  app.pendingShow = true;
+  cfg.screen = SCREEN_PICTURE;
+  settingsSave();
+  screensRequest();
 }
 
 void appAdd(const uint8_t *fb) {
@@ -56,7 +58,8 @@ void appBlank() {
   if (!app.frame) return;
   memset(app.frame, 0, FRAME_BYTES);
   app.hasFrame = true;
-  app.pendingShow = true;
+  cfg.screen = SCREEN_PICTURE;
+  screensRequest();
 }
 
 void appPlay(uint16_t seconds) {
@@ -64,10 +67,12 @@ void appPlay(uint16_t seconds) {
   app.interval = seconds;
   cfg.interval = seconds;
   cfg.playing = true;
+  cfg.screen = SCREEN_PICTURE;
   settingsSave();
   app.playing = true;
   app.playIndex = 0;
-  app.lastAdvance = 0;  // advance on the next pass
+  app.lastAdvance = 0;
+  screensRequest();
 }
 
 void appStop() {
@@ -76,7 +81,30 @@ void appStop() {
   settingsSave();
 }
 
-void appRequestStatus() { app.pendingStatus = true; }
+void appSetMode(uint8_t mode) {
+  cfg.mode = mode;
+  settingsSave();
+  if (mode == 1) {
+    wifiStop();
+  } else {
+    wifiStart();
+  }
+  if (cfg.screen == SCREEN_SETTINGS) screensRequest();
+}
+
+void appSetScreen(uint8_t screen) {
+  if (screen > SCREEN_SETTINGS) screen = SCREEN_PICTURE;
+  cfg.screen = screen;
+  settingsSave();
+  screensRequest();
+}
+
+void appRequestStatus() { appSetScreen(SCREEN_SETTINGS); }
+
+void appGameChanged() {
+  settingsSave();
+  if (cfg.screen == SCREEN_GAME) screensRequest();
+}
 
 StatusInfo appStatusInfo() {
   StatusInfo st;
@@ -86,13 +114,22 @@ StatusInfo appStatusInfo() {
   strlcpy(st.ip, wifiIp().c_str(), sizeof(st.ip));
   strlcpy(st.ssid, st.apMode ? AP_SSID_DEFAULT : cfg.wifiSsid, sizeof(st.ssid));
   strlcpy(st.host, cfg.hostname, sizeof(st.host));
-  st.bleOn = true;  // the device always advertises
+  st.bleOn = true;
   strlcpy(st.bleName, BLE_NAME_DEFAULT, sizeof(st.bleName));
   st.usbOn = usb_serial_jtag_is_connected();
   uint32_t mv = analogReadMilliVolts(BAT_ADC_PIN);
   st.vbat = mv / 1000.0f;
   st.pct = batteryPct(st.vbat);
   return st;
+}
+
+static const char *screenName(uint8_t s) {
+  switch (s) {
+    case SCREEN_TABLE: return "table";
+    case SCREEN_GAME: return "game";
+    case SCREEN_SETTINGS: return "settings";
+    default: return "picture";
+  }
 }
 
 String appStatusJson() {
@@ -111,27 +148,45 @@ String appStatusJson() {
   j += ",\"fsUsed\":" + String((unsigned)storeUsed());
   j += ",\"fsTotal\":" + String((unsigned)storeTotal());
   j += ",\"showIp\":" + String(cfg.showIp ? "true" : "false");
-  j += ",\"mode\":\"" + String(cfg.mode == MODE_BLE ? "ble" : "wifi") + "\"";
+  j += ",\"mode\":\"" + String(cfg.mode == 1 ? "ble" : "wifi") + "\"";
   j += ",\"ap\":" + String(st.apMode ? "true" : "false");
   j += ",\"ssid\":\"" + String(st.ssid) + "\"";
   j += ",\"host\":\"" + String(cfg.hostname) + "\"";
   j += ",\"usb\":" + String(st.usbOn ? "true" : "false");
   j += ",\"ble\":" + String(st.bleOn ? "true" : "false");
+  j += ",\"screen\":\"" + String(screenName(cfg.screen)) + "\"";
+  j += ",\"rotation\":" + String(cfg.rotation);
+  j += ",\"place\":\"" + String(cfg.place) + "\"";
+  j += ",\"weather\":{\"ok\":" + String(weather.valid ? "true" : "false") +
+       ",\"temp\":" + String(weather.temp, 1) +
+       ",\"code\":" + String(weather.code) +
+       ",\"text\":\"" + String(weatherText(weather.code)) + "\"" +
+       ",\"tmin\":" + String(weather.tmin, 0) +
+       ",\"tmax\":" + String(weather.tmax, 0) +
+       ",\"wind\":" + String(weather.wind, 0) +
+       ",\"precip\":" + String(weather.precip) + "}";
+  j += ",\"game\":{\"type\":" + String(cfg.game) + ",\"name\":\"" + String(gameName(cfg.game)) +
+       "\",\"round\":" + String(cfg.round) + ",\"players\":[";
+  for (int i = 0; i < cfg.nplayers; i++) {
+    if (i) j += ",";
+    j += "{\"n\":\"" + String(cfg.players[i].name) + "\",\"s\":" + String(cfg.players[i].score) + "}";
+  }
+  j += "]}";
   j += ",\"epd\":\"" + String(epdLog) + "\"";
   j += "}";
   return j;
 }
 
 void appLoop() {
-  // Animation advance
-  if (app.playing && !app.busy && !app.pendingShow) {
+  // Animation: advance the stored frames.
+  if (app.playing && cfg.screen == SCREEN_PICTURE && !app.busy) {
     if (millis() - app.lastAdvance >= (uint32_t)app.interval * 1000UL) {
       int n = frameCount();
       if (n > 0) {
         if (app.playIndex >= n) app.playIndex = 0;
         if (frameRead(app.playIndex, app.frame)) {
           app.hasFrame = true;
-          app.pendingShow = true;
+          screensRequest();
         }
         app.playIndex = (app.playIndex + 1) % n;
       }
@@ -139,33 +194,13 @@ void appLoop() {
     }
   }
 
+  screensTick();
+
   if (app.busy) return;
+  if (!screensDirty()) return;
 
-  if (app.pendingStatus) {
-    app.pendingStatus = false;
-    app.busy = true;
-    epdShowStatus(appStatusInfo());
-    app.busy = false;
-    app.lastAdvance = millis();
-    return;
-  }
-
-  if (app.pendingShow && app.hasFrame) {
-    app.pendingShow = false;
-    app.busy = true;
-    epdShowFrame(app.frame);
-    app.busy = false;
-    app.lastAdvance = millis();
-  }
-}
-
-void appSetMode(uint8_t mode) {
-  cfg.mode = mode;
-  settingsSave();
-  if (mode == MODE_BLE) {
-    wifiStop();
-  } else {
-    wifiStart();
-  }
-  if (cfg.showIp) appRequestStatus();
+  app.busy = true;
+  screensDraw();
+  app.busy = false;
+  app.lastAdvance = millis();
 }

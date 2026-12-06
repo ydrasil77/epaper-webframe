@@ -9,7 +9,7 @@ It keeps the original web interface and adds three ways to reach the frame:
 | Bluetooth LE | Change the home network, or run the frame with no Wi-Fi at all |
 | USB-C | Upload pictures with no network, over a serial link |
 
-The panel always shows its address and its active links after boot.
+The panel always shows the Wi-Fi address in a footer, in every mode.
 
 ---
 
@@ -49,6 +49,45 @@ A full refresh takes about 20 s.
 The ESP32-C3 has **no USB-OTG** (`SOC_USB_SERIAL_JTAG_SUPPORTED` only). A USB
 network adapter or a USB drive is therefore impossible on this chip. The USB-C
 port provides a serial channel instead, which the uploader tools use.
+
+---
+
+## 1a. Screen modes
+
+Choose the mode in the web interface (or over USB / Bluetooth). The choice is
+stored and survives a reboot.
+
+| Mode | Shows |
+|---|---|
+| Picture | the uploaded picture or animation |
+| Table stand | clock, date, weather for the configured place |
+| Board game | scoreboard for Diplomacy, Eclipse or Settlers |
+| Setup | connection state, place, rotation, heap, address |
+
+Every mode has a footer with the IP (or the access-point name and IP) and the
+mode name.
+
+### Table stand and weather
+
+* Weather comes from [Open-Meteo](https://open-meteo.com) over plain HTTP, no
+  API key. Enter a city in the menu; the device resolves it once and stores the
+  coordinates.
+* Time uses NTP and the time zone chosen in the menu.
+* The screen redraws every 5 minutes, and the weather refreshes every 20
+  minutes.
+
+### Board-game scoreboard
+
+* Games: Diplomacy (7 powers), Eclipse (6 players), Settlers (4 players).
+* Each player has a name and one number (supply centres, victory points).
+* The panel sorts by score and marks the leader; edit names, scores and the
+  round in the menu.
+* `Reset names` restores the preset player names.
+
+### Rotation
+
+0, 90, 180 and 270 degrees. 0 and 180 keep the landscape layout; 90 and 270
+draw it in a portrait layout for a frame that stands upright.
 
 ---
 
@@ -117,6 +156,11 @@ All endpoints of the original firmware are unchanged.
 | GET | `/api/clear` | blank the panel |
 | GET | `/api/info` | draw the status page |
 | GET | `/api/settings?showIp=1` | draw the status page at boot |
+| POST | `/api/screen?value=picture\|table\|game\|settings` | switch mode |
+| POST | `/api/setup` | fields `rotation`, `tz`, `place`, `lat`, `lon` |
+| POST | `/api/geocode?name=City` | resolve a city and store its coordinates |
+| POST | `/api/weather` | refresh the weather now |
+| POST | `/api/game` | JSON `{type, round, players:[{n,s}]}` |
 | POST | `/api/wifi` | form fields `ssid`, `pass` |
 | POST | `/api/mode` | query `ble=0\|1` |
 
@@ -308,6 +352,9 @@ it (`tools/epaper-usb reboot`, or unplug and replug); it rejoins automatically.
 **The panel shows a stale picture.** Check `tools/epaper-usb info`: the `epd`
 field reports the duration of the last refresh (about 20000 ms when the panel
 was driven). A zero or very short value means the refresh did not run.
+
+**No weather.** The device needs internet access over the joined network. Check
+`/api/status` (`weather.ok`), and that a place is set (menu, "Find").
 
 **Restore the original firmware.** The original image is stored outside this
 repository, in `~/epaper-firmware-backup/` (it contains the old Wi-Fi

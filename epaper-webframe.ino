@@ -1,17 +1,20 @@
 // ePaper WebFrame - ESP32-C3, 2.9" 296x128 black/white/red e-paper
 //
+// Modes: picture, table stand (clock + weather), board-game scoreboard, setup.
 // Wi-Fi web UI, BLE provisioning + picture transfer, USB-C upload.
-// See README.md for wiring, build and usage instructions.
 
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ArduinoJson.h>
+#include <time.h>
 
 #include "config.h"
 #include "store.h"
 #include "epd.h"
 #include "app.h"
+#include "screens.h"
+#include "weather.h"
 #include "netwifi.h"
 #include "ble_epaper.h"
 #include "usb_link.h"
@@ -29,11 +32,12 @@ static void sendPage(const char *html) {
   server.send_P(200, "text/html; charset=utf-8", html);
 }
 
-// ---------------------------------------------------------------- handlers
+// ---------------------------------------------------------------- pages
 static void hRoot() { sendPage(INDEX_HTML); }
 static void hBle() { sendPage(BLE_HTML); }
 static void hUsb() { sendPage(USB_HTML); }
 
+// ---------------------------------------------------------------- frames
 static void hStatus() { sendJson(appStatusJson()); }
 
 static size_t uploadGot = 0;
@@ -93,7 +97,7 @@ static bool frameFromRequest(const uint8_t **out) {
     return true;
   }
   if (uploadGot == FRAME_BYTES) {
-    *out = app.frame;  // already assembled by /api/frame/chunk
+    *out = app.frame;
     return true;
   }
   return false;
@@ -171,14 +175,106 @@ static void hWifi() {
   sendJson("{\"ok\":true}");
 }
 
+static void hAp() {
+  wifiStartAp();
+  screensRequest();
+  sendJson("{\"ok\":true,\"ssid\":\"" AP_SSID_DEFAULT "\",\"pass\":\"" AP_PASS_DEFAULT "\"}");
+}
+
 static void hMode() {
   int ble = server.hasArg("ble") ? server.arg("ble").toInt() : -1;
   if (ble < 0) {
     sendJson("{\"error\":\"ble=0|1 expected\"}", 400);
     return;
   }
-  app.cmdModeVal = ble ? MODE_BLE : MODE_WIFI;
+  app.cmdModeVal = ble ? 1 : 0;
   app.cmdMode = true;
+  sendJson("{\"ok\":true}");
+}
+
+// ---------------------------------------------------------------- screens
+static void hScreen() {
+  String v = server.arg("value");
+  uint8_t s = SCREEN_PICTURE;
+  if (v == "table") s = SCREEN_TABLE;
+  else if (v == "game") s = SCREEN_GAME;
+  else if (v == "settings") s = SCREEN_SETTINGS;
+  else if (v != "picture" && v.length()) {
+    sendJson("{\"error\":\"value=picture|table|game|settings\"}", 400);
+    return;
+  }
+  appSetScreen(s);
+  sendJson("{\"ok\":true,\"screen\":\"" + v + "\"}");
+}
+
+static void hSetup() {
+  bool needWeather = false;
+  if (server.hasArg("rotation")) cfg.rotation = server.arg("rotation").toInt() & 3;
+  if (server.hasArg("tz") && server.arg("tz").length()) {
+    strlcpy(cfg.tz, server.arg("tz").c_str(), sizeof(cfg.tz));
+    configTzTime(cfg.tz, "pool.ntp.org", "time.cloudflare.com");
+  }
+  if (server.hasArg("place")) strlcpy(cfg.place, server.arg("place").c_str(), sizeof(cfg.place));
+  if (server.hasArg("lat")) cfg.lat = server.arg("lat").toFloat();
+  if (server.hasArg("lon")) cfg.lon = server.arg("lon").toFloat();
+  if (cfg.lat != 0.0f || cfg.lon != 0.0f) needWeather = true;
+  settingsSave();
+  if (needWeather) weatherFetch();
+  screensRequest();
+  sendJson("{\"ok\":true}");
+}
+
+static void hGeocode() {
+  if (!server.hasArg("name") || !server.arg("name").length()) {
+    sendJson("{\"error\":\"name missing\"}", 400);
+    return;
+  }
+  float lat = 0, lon = 0;
+  char label[48] = "";
+  if (!geoLookup(server.arg("name").c_str(), &lat, &lon, label, sizeof(label))) {
+    sendJson("{\"error\":\"location not found\"}", 404);
+    return;
+  }
+  cfg.lat = lat;
+  cfg.lon = lon;
+  strlcpy(cfg.place, label, sizeof(cfg.place));
+  settingsSave();
+  weatherFetch();
+  screensRequest();
+  sendJson("{\"ok\":true,\"place\":\"" + String(label) + "\",\"lat\":" + String(lat, 4) +
+           ",\"lon\":" + String(lon, 4) + "}");
+}
+
+static void hWeather() {
+  bool ok = weatherFetch();
+  screensRequest();
+  sendJson(ok ? "{\"ok\":true}" : "{\"error\":\"weather fetch failed\"}", ok ? 200 : 502);
+}
+
+static void hGame() {
+  if (!server.hasArg("plain")) {
+    sendJson("{\"error\":\"json body required\"}", 400);
+    return;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, server.arg("plain")) != DeserializationError::Ok) {
+    sendJson("{\"error\":\"bad json\"}", 400);
+    return;
+  }
+  if (doc["type"].is<int>()) cfg.game = doc["type"].as<uint8_t>() % 3;
+  if (doc["round"].is<int>()) cfg.round = doc["round"].as<uint16_t>();
+  JsonArray arr = doc["players"].as<JsonArray>();
+  if (!arr.isNull()) {
+    int n = 0;
+    for (JsonObject o : arr) {
+      if (n >= MAX_PLAYERS) break;
+      strlcpy(cfg.players[n].name, (const char *)(o["n"] | ""), sizeof(cfg.players[n].name));
+      cfg.players[n].score = o["s"] | 0;
+      n++;
+    }
+    cfg.nplayers = n;
+  }
+  appGameChanged();
   sendJson("{\"ok\":true}");
 }
 
@@ -200,7 +296,13 @@ static void httpBegin() {
   server.on("/api/info", HTTP_GET, hInfo);
   server.on("/api/settings", HTTP_GET, hSettings);
   server.on("/api/wifi", HTTP_POST, hWifi);
+  server.on("/api/ap", HTTP_POST, hAp);
   server.on("/api/mode", HTTP_POST, hMode);
+  server.on("/api/screen", HTTP_POST, hScreen);
+  server.on("/api/setup", HTTP_POST, hSetup);
+  server.on("/api/geocode", HTTP_POST, hGeocode);
+  server.on("/api/weather", HTTP_POST, hWeather);
+  server.on("/api/game", HTTP_POST, hGame);
   server.onNotFound(hNotFound);
   server.begin();
 }
@@ -212,16 +314,17 @@ void setup() {
 
   epdBegin();
   appBegin();
-  epdIdleHook = []() {
-    usbLoop();
-    server.handleClient();
-  };
 
-  if (cfg.mode == MODE_BLE) {
+  if (cfg.screen == SCREEN_TABLE && weather.updated == 0) {
+    // first table draw fetches the weather from screensTick()
+  }
+
+  if (cfg.mode == 1) {
     WiFi.mode(WIFI_STA);
     WiFi.disconnect();
   }
   wifiStart();
+  configTzTime(cfg.tz, "pool.ntp.org", "time.cloudflare.com");
 
   bleBegin();
   httpBegin();
@@ -235,15 +338,12 @@ void setup() {
   } else {
     Serial.println("Wi-Fi off - Bluetooth only");
   }
-  Serial.printf("USB upload ready, BLE name: %s\n", BLE_NAME_DEFAULT);
-
 }
 
 static uint32_t wifiDownSince = 0;
 
-// Recover from a dropped link (mesh roaming, AP reboot) without a power cycle.
 static void wifiWatchdog() {
-  if (cfg.mode != MODE_WIFI || wifiIsAp()) {
+  if (cfg.mode != 0 || wifiIsAp()) {
     wifiDownSince = 0;
     return;
   }
@@ -257,7 +357,7 @@ static void wifiWatchdog() {
     wifiDownSince = 0;
     Serial.println("Wi-Fi lost, reconnecting");
     wifiReconnect();
-    if (cfg.showIp) app.pendingStatus = true;
+    screensRequest();
   }
 }
 
@@ -269,7 +369,7 @@ void loop() {
   // Commands queued by the BLE task
   if (app.cmdScan) {
     app.cmdScan = false;
-    bool radioWasOff = (cfg.mode == MODE_BLE);
+    bool radioWasOff = (cfg.mode == 1);
     if (radioWasOff) {
       WiFi.mode(WIFI_STA);
       WiFi.disconnect();
@@ -281,7 +381,7 @@ void loop() {
   if (app.cmdWifi) {
     app.cmdWifi = false;
     wifiSetCredentials(app.cmdSsid, app.cmdPass);
-    app.pendingStatus = cfg.showIp;
+    screensRequest();
     bleSendJson(appStatusJson());
   }
   if (app.cmdMode) {

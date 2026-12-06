@@ -25,5 +25,6 @@ void epdBegin();
 void epdSleep();
 void epdPower(bool on);
 void epdShowFrame(const uint8_t *frame);  // full 9472-byte frame, blocking refresh
+void epdDrawPlanes(const uint8_t *black, const uint8_t *red, int w, int h, uint8_t rotation);
 void epdShowStatus(const StatusInfo &st);
 void epdClear();

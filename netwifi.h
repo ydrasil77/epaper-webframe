@@ -4,7 +4,8 @@
 
 void wifiStart();        // apply the saved settings (blocking, up to 20 s)
 void wifiStop();         // radio off (Bluetooth-only mode)
-void wifiReconnect();    // retry station, fall back to AP
+void wifiReconnect();
+void wifiStartAp();      // temporary setup access point    // retry station, fall back to AP
 bool wifiIsSta();
 bool wifiIsAp();
 String wifiIp();

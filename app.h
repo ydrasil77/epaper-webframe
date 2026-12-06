@@ -3,12 +3,11 @@
 #include <Arduino.h>
 #include "config.h"
 #include "epd.h"
+#include "store.h"
 
 struct AppState {
   uint8_t *frame;        // FRAME_BYTES scratch frame
   bool hasFrame;
-  bool pendingShow;
-  bool pendingStatus;    // draw the status page on the next loop pass
   bool busy;             // panel refresh in progress
   bool playing;
   uint16_t interval;
@@ -30,13 +29,15 @@ extern AppState app;
 void appBegin();
 void appLoop();
 
-void appShow(const uint8_t *fb);            // copy frame, refresh soon
+void appShow(const uint8_t *fb);            // copy frame, show it
 void appAdd(const uint8_t *fb);             // store as animation frame
 void appBlank();
 void appPlay(uint16_t seconds);
 void appStop();
-void appSetMode(uint8_t mode);
+void appSetMode(uint8_t mode);              // Wi-Fi / Bluetooth transport
+void appSetScreen(uint8_t screen);          // picture / table / game / settings
 void appRequestStatus();
+void appGameChanged();                      // scoreboard edited
 
 String appStatusJson();
 StatusInfo appStatusInfo();

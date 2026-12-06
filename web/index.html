@@ -30,6 +30,54 @@ button:disabled{opacity:.45}
 <h1>ePaper <b>WebFrame</b></h1>
 <div class="sub">2.9" black / white / red · 296×128 · a refresh takes ~20 s</div>
 
+<div class="card"><h2>Menu</h2>
+<div class="row" id="modeRow">
+ <button class="alt" data-mode="picture">Picture</button>
+ <button class="alt" data-mode="table">Table stand</button>
+ <button class="alt" data-mode="game">Board game</button>
+ <button class="alt" data-mode="settings">Setup</button>
+</div>
+<div id="modeInfo" class="sub" style="margin:6px 0 0">-</div>
+</div>
+
+<div class="card"><h2>Table stand and location</h2>
+<div class="row"><label>Rotation</label>
+ <select id="rot">
+  <option value="0">0 deg landscape</option>
+  <option value="1">90 deg portrait</option>
+  <option value="2">180 deg landscape</option>
+  <option value="3">270 deg portrait</option>
+ </select></div>
+<div class="row"><input type="text" id="city" placeholder="City for clock and weather">
+ <button id="bCity">Find</button></div>
+<div class="row"><label>Time zone</label>
+ <select id="tz">
+  <option value="CET-1CEST,M3.5.0,M10.5.0/3">Central Europe</option>
+  <option value="GMT0BST,M3.5.0/1,M10.5.0">United Kingdom</option>
+  <option value="UTC0">UTC</option>
+  <option value="EET-2EEST,M3.5.0/3,M10.5.0/4">Eastern Europe</option>
+  <option value="EST5EDT,M3.2.0,M11.1.0">US Eastern</option>
+  <option value="CST6CDT,M3.2.0,M11.1.0">US Central</option>
+  <option value="MST7MDT,M3.2.0,M11.1.0">US Mountain</option>
+  <option value="PST8PDT,M3.2.0,M11.1.0">US Pacific</option>
+  <option value="AEST-10AEDT,M10.1.0,M4.1.0/3">Australia Sydney</option>
+  <option value="IST-5:30">India</option>
+  <option value="JST-9">Japan</option>
+ </select></div>
+<div class="row"><button class="alt" id="bWeather">Refresh weather</button>
+<span id="wInfo" class="sub" style="margin:0"></span></div>
+</div>
+
+<div class="card"><h2>Board game</h2>
+<div class="row">
+ <select id="gtype"><option value="0">Diplomacy</option><option value="1">Eclipse</option><option value="2">Settlers</option></select>
+ <label>Round</label><input type="number" id="ground" min="1" value="1" style="width:70px">
+ <button class="alt" id="bPreset">Reset names</button>
+</div>
+<div id="players"></div>
+<div class="row"><button id="bGame">Save scoreboard</button></div>
+</div>
+
 <div class="card"><h2>Device</h2>
 <div class="stat">
  <div><b id="sBat">–</b><span>battery</span></div>
@@ -45,7 +93,8 @@ button:disabled{opacity:.45}
 <input type="text" id="pass" placeholder="Password" autocomplete="off"></div>
 <div class="row"><button id="bWifi">Join network</button>
 <button class="alt" id="bBleMode">Bluetooth only</button>
-<button class="alt" id="bWifiMode">Wi-Fi mode</button></div>
+<button class="alt" id="bWifiMode">Wi-Fi mode</button>
+<button class="alt" id="bAp">Wi-Fi setup mode</button></div>
 <div class="row"><a href="/ble" style="font-size:13px">Bluetooth remote page</a>
 <a href="/usb" style="font-size:13px">USB upload page</a></div>
 </div>
@@ -180,7 +229,7 @@ async function poll(){try{const s=await (await fetch('/api/status')).json();
   $('sFrames').textContent=s.frames+' / '+s.maxFrames;$('showIp').checked=s.showIp;
   $('netInfo').textContent=(s.mode=='ble'?'Bluetooth only, Wi-Fi radio off':(s.ap?'Access point "'+s.ssid+'" - '+s.ip:'Joined "'+s.ssid+'" - '+s.ip))
     +'  |  USB '+(s.usb?'ready':'not connected')+'  |  BLE '+(s.ble?'on':'off');
-  $('iv').min=s.minInterval;if(document.activeElement!=$('iv'))$('iv').value=s.interval;}catch(e){}}
+  $('iv').min=s.minInterval;if(document.activeElement!=$('iv'))$('iv').value=s.interval;if(window.onStatus)window.onStatus(s);}catch(e){}}
 poll();setInterval(poll,4000);render();
 </script>
 <script>
@@ -191,5 +240,63 @@ $('bWifi').onclick=()=>{const ssid=$('ssid').value.trim();if(!ssid)return msg('E
     .catch(e=>msg('Error: '+e.message));};
 $('bBleMode').onclick=()=>jurl('/api/mode?ble=1').then(()=>{msg('Bluetooth-only mode. Wi-Fi is stopped.');poll();});
 $('bWifiMode').onclick=()=>jurl('/api/mode?ble=0').then(()=>{msg('Wi-Fi mode.');poll();});
+$('bAp').onclick=()=>jurl('/api/ap').then(j=>{msg(j.ok?('Setup network "'+j.ssid+'" password '+j.pass+'. Join it and open http://192.168.4.1'):'failed');poll();});
+</script>
+
+<script>
+const PRESETS={0:["Austria","England","France","Germany","Italy","Russia","Turkey"],
+               1:["Terran","Mechanema","Hydran","Planta","Descendants","Orion"],
+               2:["Red","Blue","White","Orange"]};
+let gameLoaded=false;
+
+function playerRow(name,score){
+  const row=document.createElement('div');row.className='row';row.style.marginTop='6px';
+  row.innerHTML='<input type="text" class="pname" value="'+name.replace(/"/g,'&quot;')+'" style="flex:2">'
+    +'<input type="number" class="pscore" value="'+score+'" style="width:80px">'
+    +'<button class="alt prem">&times;</button>';
+  row.querySelector('.prem').onclick=()=>row.remove();
+  $('players').appendChild(row);
+}
+function loadPlayers(list){
+  $('players').innerHTML='';
+  list.forEach(p=>playerRow(p.n,p.s));
+}
+$('bPreset').onclick=()=>{const t=+$('gtype').value;loadPlayers(PRESETS[t].map(n=>({n,s:0})));};
+
+$('modeRow').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  fetch('/api/screen?value='+b.dataset.mode,{method:'POST'})
+   .then(r=>r.json()).then(()=>{msg('Mode: '+b.dataset.mode);poll();});
+});
+$('rot').onchange=()=>fetch('/api/setup',{method:'POST',body:new URLSearchParams({rotation:$('rot').value})})
+  .then(()=>msg('Rotation saved. The screen redraws now.'));
+$('tz').onchange=()=>fetch('/api/setup',{method:'POST',body:new URLSearchParams({tz:$('tz').value})})
+  .then(()=>msg('Time zone saved.'));
+$('bCity').onclick=()=>{const n=$('city').value.trim();if(!n)return msg('Enter a city');
+  msg('Looking up '+n+' ...');
+  fetch('/api/geocode?name='+encodeURIComponent(n),{method:'POST'})
+   .then(r=>r.json()).then(j=>{if(j.ok){msg('Location: '+j.place);poll();}else msg('Not found: '+n);})
+   .catch(e=>msg('Lookup failed: '+e.message));};
+$('bWeather').onclick=()=>fetch('/api/weather',{method:'POST'})
+  .then(r=>r.json()).then(j=>msg(j.ok?'Weather updated.':'Weather failed (Wi-Fi?).'));
+$('bGame').onclick=()=>{
+  const players=[...$('players').querySelectorAll('.row')].map(r=>({
+    n:r.querySelector('.pname').value, s:+r.querySelector('.pscore').value||0}));
+  fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({type:+$('gtype').value,round:+$('ground').value||1,players})})
+   .then(()=>{msg('Scoreboard saved.');poll();});
+};
+window.onStatus=function(s){
+  try{
+    $('modeRow').querySelectorAll('button').forEach(b=>
+      b.style.fontWeight=b.dataset.mode===s.screen?'700':'400');
+    $('modeRow').querySelectorAll('button').forEach(b=>
+      b.classList.toggle('red',b.dataset.mode===s.screen));
+    $('modeInfo').textContent='mode '+s.screen+' | '+s.place+(s.weather.ok?(' | '+s.weather.temp+' C '+s.weather.text):'');
+    $('rot').value=String(s.rotation);
+    if(!$('city').value)$('city').placeholder=s.place||'City for clock and weather';
+    if(!gameLoaded){gameLoaded=true;$('gtype').value=String(s.game.type);$('ground').value=s.game.round;loadPlayers(s.game.players);}
+    $('wInfo').textContent=s.weather.ok?(s.weather.temp+' C, '+s.weather.text+', rain '+s.weather.precip+'%'):'no weather data';
+  }catch(e){}
+};
 </script>
 </body></html>

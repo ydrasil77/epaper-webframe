@@ -6,6 +6,7 @@
 // native buffer.
 
 #include "epd.h"
+#include "store.h"
 #include <Adafruit_GFX.h>
 #include <GxEPD2_3C.h>
 
@@ -85,8 +86,53 @@ static void drawPlanes(const uint8_t *black, const uint8_t *red) {
   snprintf(epdLog, sizeof(epdLog), "refresh %lu ms", (unsigned long)(millis() - t0));
 }
 
+// Rotation mapping for the 128x296 native panel:
+//   0: landscape upright   1: portrait upright
+//   2: landscape upside down   3: portrait upside down
+void epdDrawPlanes(const uint8_t *black, const uint8_t *red, int w, int h, uint8_t rotation) {
+  if (!s_inited) {
+    hwReset();
+    display.init(115200, true, 2, false);
+    display.setRotation(0);
+    s_inited = true;
+  }
+  display.setFullWindow();
+  display.fillScreen(GxEPD_WHITE);
+  int rowB = (w + 7) / 8;
+  for (int y = 0; y < h; y++) {
+    const uint8_t *b = black + y * rowB;
+    const uint8_t *r = red + y * rowB;
+    for (int x = 0; x < w; x++) {
+      uint8_t m = 0x80 >> (x & 7);
+      bool isRed = r[x >> 3] & m;
+      bool isBlack = b[x >> 3] & m;
+      if (!isRed && !isBlack) continue;
+      int px, py;
+      if (w == EPD_W) {  // landscape canvas
+        px = EPD_H - 1 - y;
+        py = x;
+        if (rotation == 2) { px = EPD_H - 1 - px; py = EPD_W - 1 - py; }
+      } else {  // portrait canvas
+        px = x;
+        py = y;
+        if (rotation == 3) { px = EPD_H - 1 - px; py = EPD_W - 1 - py; }
+      }
+      display.drawPixel(px, py, isRed ? GxEPD_RED : GxEPD_BLACK);
+    }
+  }
+  uint32_t t0 = millis();
+  display.display(false);
+  while (millis() - t0 < 20000) {
+    delay(10);
+    if (epdIdleHook) epdIdleHook();
+  }
+  display.hibernate();
+  s_inited = false;
+  snprintf(epdLog, sizeof(epdLog), "refresh %lu ms", (unsigned long)(millis() - t0));
+}
+
 void epdShowFrame(const uint8_t *frame) {
-  drawPlanes(frame, frame + FRAME_PLANE_BYTES);
+  epdDrawPlanes(frame, frame + FRAME_PLANE_BYTES, EPD_W, EPD_H, cfg.rotation);
 }
 
 void epdClear() {
