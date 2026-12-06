@@ -3,11 +3,11 @@
 #include <Arduino.h>
 
 void wifiStart();        // apply the saved settings (blocking, up to 20 s)
+void wifiStartAp();      // force the setup access point
 void wifiStop();         // radio off (Bluetooth-only mode)
-void wifiReconnect();
-void wifiStartAp();      // temporary setup access point    // retry station, fall back to AP
+void wifiReconnect();    // retry station, fall back to AP
 bool wifiIsSta();
 bool wifiIsAp();
 String wifiIp();
 int wifiRssi();
-bool wifiSetCredentials(const char *ssid, const char *pass);  // saves and reconnects
+bool wifiSetCredentials(const char *ssid, const char *pass);

@@ -91,6 +91,7 @@ button:disabled{opacity:.45}
 <div id="netInfo" class="sub" style="margin:0 0 8px">-</div>
 <div class="row"><input type="text" id="ssid" placeholder="Wi-Fi name">
 <input type="text" id="pass" placeholder="Password" autocomplete="off"></div>
+<div class="row"><button class="alt" id="bHotspot">Start setup hotspot</button></div>
 <div class="row"><button id="bWifi">Join network</button>
 <button class="alt" id="bBleMode">Bluetooth only</button>
 <button class="alt" id="bWifiMode">Wi-Fi mode</button>
@@ -238,6 +239,8 @@ $('bWifi').onclick=()=>{const ssid=$('ssid').value.trim();if(!ssid)return msg('E
   fetch('/api/wifi',{method:'POST',body:new URLSearchParams({ssid:ssid,pass:$('pass').value})})
     .then(r=>r.json()).then(j=>{msg(j.ok?'Saved. Reconnecting now.':'Error: '+(j.error||'failed'));poll();})
     .catch(e=>msg('Error: '+e.message));};
+$('bHotspot').onclick=()=>{if(confirm('Start the setup hotspot? The frame leaves the current Wi-Fi. Connect to EPaper-Frame / epaper123 and open http://192.168.4.1'))
+  fetch('/api/ap?on=1',{method:'POST'}).then(()=>msg('Hotspot started: EPaper-Frame / epaper123'));};
 $('bBleMode').onclick=()=>jurl('/api/mode?ble=1').then(()=>{msg('Bluetooth-only mode. Wi-Fi is stopped.');poll();});
 $('bWifiMode').onclick=()=>jurl('/api/mode?ble=0').then(()=>{msg('Wi-Fi mode.');poll();});
 $('bAp').onclick=()=>jurl('/api/ap').then(j=>{msg(j.ok?('Setup network "'+j.ssid+'" password '+j.pass+'. Join it and open http://192.168.4.1'):'failed');poll();});

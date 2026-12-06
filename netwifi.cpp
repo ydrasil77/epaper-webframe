@@ -50,6 +50,18 @@ void wifiStart() {
   if (!connectSta(20000)) startAp();
 }
 
+void wifiStartAp() {
+  s_sta = false;
+  s_ap = false;
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID_DEFAULT, AP_PASS_DEFAULT);
+  s_ap = true;
+  MDNS.end();
+  MDNS.begin(cfg.hostname);
+  MDNS.addService("http", "tcp", 80);
+}
+
 void wifiStop() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
@@ -57,17 +69,6 @@ void wifiStop() {
   s_sta = s_ap = false;
 }
 
-void wifiStartAp() {
-  wifiStop();
-  delay(100);
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID_DEFAULT, AP_PASS_DEFAULT);
-  s_ap = true;
-  s_sta = false;
-  MDNS.end();
-  MDNS.begin(cfg.hostname);
-  MDNS.addService("http", "tcp", 80);
-}
 
 void wifiReconnect() {
   wifiStop();

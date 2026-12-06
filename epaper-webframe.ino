@@ -175,12 +175,6 @@ static void hWifi() {
   sendJson("{\"ok\":true}");
 }
 
-static void hAp() {
-  wifiStartAp();
-  screensRequest();
-  sendJson("{\"ok\":true,\"ssid\":\"" AP_SSID_DEFAULT "\",\"pass\":\"" AP_PASS_DEFAULT "\"}");
-}
-
 static void hMode() {
   int ble = server.hasArg("ble") ? server.arg("ble").toInt() : -1;
   if (ble < 0) {
@@ -278,6 +272,20 @@ static void hGame() {
   sendJson("{\"ok\":true}");
 }
 
+// Force the setup hotspot, so a phone can join and enter the home network.
+static void hAp() {
+  int on = server.hasArg("on") ? server.arg("on").toInt() : 1;
+  sendJson("{\"ok\":true}");
+  delay(200);
+  if (on) {
+    wifiStartAp();
+    screensRequest();
+  } else {
+    wifiReconnect();
+    screensRequest();
+  }
+}
+
 static void hNotFound() { sendJson("{\"error\":\"not found\"}", 404); }
 
 // ---------------------------------------------------------------- setup
@@ -303,6 +311,7 @@ static void httpBegin() {
   server.on("/api/geocode", HTTP_POST, hGeocode);
   server.on("/api/weather", HTTP_POST, hWeather);
   server.on("/api/game", HTTP_POST, hGame);
+  server.on("/api/ap", HTTP_POST, hAp);
   server.onNotFound(hNotFound);
   server.begin();
 }
