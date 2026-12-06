@@ -294,7 +294,7 @@ window.onStatus=function(s){
       b.style.fontWeight=b.dataset.mode===s.screen?'700':'400');
     $('modeRow').querySelectorAll('button').forEach(b=>
       b.classList.toggle('red',b.dataset.mode===s.screen));
-    $('modeInfo').textContent='mode '+s.screen+' | '+s.place+(s.weather.ok?(' | '+s.weather.temp+' C '+s.weather.text):'');
+    $('modeInfo').textContent=(s.busy?'drawing... | ':'')+'mode '+s.screen+' | '+s.place+(s.weather.ok?(' | '+s.weather.temp+' C '+s.weather.text):'');
     $('rot').value=String(s.rotation);
     if(!$('city').value)$('city').placeholder=s.place||'City for clock and weather';
     if(!gameLoaded){gameLoaded=true;$('gtype').value=String(s.game.type);$('ground').value=s.game.round;loadPlayers(s.game.players);}

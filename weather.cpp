@@ -7,6 +7,7 @@
 #include <ArduinoJson.h>
 
 WeatherData weather;
+static bool s_force = false;
 
 const char *weatherText(int code) {
   if (code == 0) return "Clear";
@@ -34,6 +35,14 @@ static bool httpsGet(const String &url, String &body) {
   http.end();
   return ok;
 }
+
+void weatherInvalidate() {
+  weather.valid = false;
+  weather.updated = 0;
+  s_force = true;
+}
+
+bool weatherWanted() { return s_force; }
 
 bool weatherFetch() {
   if (WiFi.status() != WL_CONNECTED) return false;
@@ -65,6 +74,7 @@ bool weatherFetch() {
   weather.precip = daily["precipitation_probability_max"][0] | 0;
   weather.updated = millis();
   weather.valid = true;
+  s_force = false;
   return true;
 }
 

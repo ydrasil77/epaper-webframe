@@ -203,6 +203,7 @@ static void hScreen() {
 
 static void hSetup() {
   bool needWeather = false;
+  float oldLat = cfg.lat, oldLon = cfg.lon;
   if (server.hasArg("rotation")) cfg.rotation = server.arg("rotation").toInt() & 3;
   if (server.hasArg("tz") && server.arg("tz").length()) {
     strlcpy(cfg.tz, server.arg("tz").c_str(), sizeof(cfg.tz));
@@ -211,9 +212,11 @@ static void hSetup() {
   if (server.hasArg("place")) strlcpy(cfg.place, server.arg("place").c_str(), sizeof(cfg.place));
   if (server.hasArg("lat")) cfg.lat = server.arg("lat").toFloat();
   if (server.hasArg("lon")) cfg.lon = server.arg("lon").toFloat();
-  if (cfg.lat != 0.0f || cfg.lon != 0.0f) needWeather = true;
+  if ((cfg.lat != oldLat || cfg.lon != oldLon) && (cfg.lat != 0.0f || cfg.lon != 0.0f)) {
+    needWeather = true;
+  }
   settingsSave();
-  if (needWeather) weatherFetch();
+  if (needWeather) weatherInvalidate();
   screensRequest();
   sendJson("{\"ok\":true}");
 }
@@ -233,7 +236,7 @@ static void hGeocode() {
   cfg.lon = lon;
   strlcpy(cfg.place, label, sizeof(cfg.place));
   settingsSave();
-  weatherFetch();
+  weatherInvalidate();
   screensRequest();
   sendJson("{\"ok\":true,\"place\":\"" + String(label) + "\",\"lat\":" + String(lat, 4) +
            ",\"lon\":" + String(lon, 4) + "}");
@@ -337,6 +340,12 @@ void setup() {
 
   bleBegin();
   httpBegin();
+
+  // Keep the web server and the USB link alive while the panel refreshes.
+  epdIdleHook = []() {
+    server.handleClient();
+    usbLoop();
+  };
 
   Serial.printf("\n%s %s\n", FW_NAME, FW_VERSION);
   if (wifiIsSta()) {

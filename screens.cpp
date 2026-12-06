@@ -335,7 +335,10 @@ void screensDraw() {
 void screensTick() {
   // weather every 20 minutes, table clock every 5 minutes
   if (cfg.screen == SCREEN_TABLE) {
-    if (weather.valid && millis() - s_lastWeather > 20UL * 60UL * 1000UL) {
+    if (weatherWanted()) {
+      s_lastWeather = millis();
+      if (weatherFetch()) s_dirty = true;
+    } else if (weather.valid && millis() - s_lastWeather > 20UL * 60UL * 1000UL) {
       s_lastWeather = millis();
       if (weatherFetch()) s_dirty = true;
     } else if (!weather.valid && millis() - s_lastWeather > 60UL * 1000UL) {
