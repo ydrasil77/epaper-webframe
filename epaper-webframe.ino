@@ -27,15 +27,24 @@ static void sendJson(const String &j, int code = 200) {
   server.send(code, "application/json", j);
 }
 
-static void sendPage(const char *html) {
+static void sendPage(const uint8_t *gz, size_t len) {
   server.sendHeader("Cache-Control", "no-store");
-  server.send_P(200, "text/html; charset=utf-8", html);
+  server.sendHeader("Content-Encoding", "gzip");
+  server.send_P(200, "text/html; charset=utf-8", (PGM_P)gz, len);
 }
 
 // ---------------------------------------------------------------- pages
-static void hRoot() { sendPage(INDEX_HTML); }
-static void hBle() { sendPage(BLE_HTML); }
-static void hUsb() { sendPage(USB_HTML); }
+static void hRoot() { sendPage(INDEX_HTML_GZ, INDEX_HTML_GZ_LEN); }
+
+static void sendAsset(const uint8_t *gz, size_t len, const char *type) {
+  server.sendHeader("Cache-Control", "max-age=3600");
+  server.sendHeader("Content-Encoding", "gzip");
+  server.send_P(200, type, (PGM_P)gz, len);
+}
+static void hCss() { sendAsset(APP_CSS_GZ, APP_CSS_GZ_LEN, "text/css"); }
+static void hJs() { sendAsset(APP_JS_GZ, APP_JS_GZ_LEN, "application/javascript"); }
+static void hBle() { sendPage(BLE_HTML_GZ, BLE_HTML_GZ_LEN); }
+static void hUsb() { sendPage(USB_HTML_GZ, USB_HTML_GZ_LEN); }
 
 // ---------------------------------------------------------------- frames
 static void hStatus() { sendJson(appStatusJson()); }
@@ -294,6 +303,8 @@ static void hNotFound() { sendJson("{\"error\":\"not found\"}", 404); }
 // ---------------------------------------------------------------- setup
 static void httpBegin() {
   server.on("/", hRoot);
+  server.on("/app.css", hCss);
+  server.on("/app.js", hJs);
   server.on("/ble", hBle);
   server.on("/usb", hUsb);
   server.on("/api/status", HTTP_GET, hStatus);
@@ -341,11 +352,6 @@ void setup() {
   bleBegin();
   httpBegin();
 
-  // Keep the web server and the USB link alive while the panel refreshes.
-  epdIdleHook = []() {
-    server.handleClient();
-    usbLoop();
-  };
 
   Serial.printf("\n%s %s\n", FW_NAME, FW_VERSION);
   if (wifiIsSta()) {
@@ -382,6 +388,7 @@ static void wifiWatchdog() {
 void loop() {
   server.handleClient();
   usbLoop();
+  epdService();
   wifiWatchdog();
 
   // Commands queued by the BLE task

@@ -135,7 +135,7 @@ static const char *screenName(uint8_t s) {
 String appStatusJson() {
   StatusInfo st = appStatusInfo();
   String j = "{";
-  j += "\"busy\":" + String(app.busy ? "true" : "false");
+  j += "\"busy\":" + String((app.busy || epdBusy()) ? "true" : "false");
   j += ",\"playing\":" + String(app.playing ? "true" : "false");
   j += ",\"interval\":" + String(app.interval);
   j += ",\"frames\":" + String(frameCount());
@@ -196,7 +196,7 @@ void appLoop() {
 
   screensTick();
 
-  if (app.busy) return;
+  if (epdBusy()) return;
   if (!screensDirty()) return;
 
   app.busy = true;

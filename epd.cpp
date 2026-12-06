@@ -14,6 +14,7 @@ GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT> display(
     GxEPD2_290_C90c(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
 
 static bool s_inited = false;
+static uint32_t s_until = 0;
 char epdLog[192] = "";
 void (*epdIdleHook)() = nullptr;
 
@@ -120,15 +121,20 @@ void epdDrawPlanes(const uint8_t *black, const uint8_t *red, int w, int h, uint8
       display.drawPixel(px, py, isRed ? GxEPD_RED : GxEPD_BLACK);
     }
   }
-  uint32_t t0 = millis();
+  // The panel needs about 20 s, but its busy line is unusable. Do not block
+  // the main loop: return at once and finish in epdService().
   display.display(false);
-  while (millis() - t0 < 20000) {
-    delay(10);
-    if (epdIdleHook) epdIdleHook();
-  }
+  s_until = millis() + 20000;
+}
+
+bool epdBusy() { return s_inited; }
+
+void epdService() {
+  if (!s_inited) return;
+  if ((int32_t)(millis() - s_until) < 0) return;
   display.hibernate();
   s_inited = false;
-  snprintf(epdLog, sizeof(epdLog), "refresh %lu ms", (unsigned long)(millis() - t0));
+  snprintf(epdLog, sizeof(epdLog), "refresh 20000 ms");
 }
 
 void epdShowFrame(const uint8_t *frame) {

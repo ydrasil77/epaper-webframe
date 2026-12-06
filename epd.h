@@ -26,5 +26,7 @@ void epdSleep();
 void epdPower(bool on);
 void epdShowFrame(const uint8_t *frame);  // full 9472-byte frame, blocking refresh
 void epdDrawPlanes(const uint8_t *black, const uint8_t *red, int w, int h, uint8_t rotation);
+bool epdBusy();     // true while the panel is running its refresh
+void epdService();  // call from loop(): finishes the refresh, then hibernates
 void epdShowStatus(const StatusInfo &st);
 void epdClear();
