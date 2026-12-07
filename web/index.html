@@ -54,6 +54,17 @@
 <div class="row"><button id="bGame">Save scoreboard</button></div>
 </div>
 
+<div class="card"><h2>Firmware update</h2>
+<div id="otaInfo" class="sub" style="margin:0 0 8px">-</div>
+<div class="row"><input type="text" id="otaUrl" placeholder="https://.../version.json">
+ <button class="alt" id="bOtaUrl">Save URL</button></div>
+<div class="row"><button id="bOtaCheck">Check for updates</button>
+ <button class="alt" id="bOtaInstall">Install now</button>
+ <label><input type="checkbox" id="otaAuto"> automatic</label></div>
+<div class="row"><input type="file" id="otaFile" accept=".bin,application/octet-stream">
+ <button class="alt" id="bOtaUpload">Upload .bin</button></div>
+</div>
+
 <div class="card"><h2>Device</h2>
 <div class="stat">
  <div><b id="sBat">–</b><span>battery</span></div>

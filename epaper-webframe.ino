@@ -8,6 +8,7 @@
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include <time.h>
+#include <Update.h>
 
 #include "config.h"
 #include "store.h"
@@ -18,6 +19,7 @@
 #include "netwifi.h"
 #include "ble_epaper.h"
 #include "usb_link.h"
+#include "ota.h"
 #include "webui.h"
 
 WebServer server(80);
@@ -129,7 +131,7 @@ static void hAddFrame() {
     sendJson("{\"error\":\"expected 9472 bytes\"}", 400);
     return;
   }
-  if (frameCount() >= MAX_FRAMES) {
+  if (frameCount() >= frameCapacity()) {
     sendJson("{\"error\":\"frame rejected (size or storage full)\"}", 400);
     return;
   }
@@ -298,6 +300,58 @@ static void hAp() {
   }
 }
 
+// ---------------------------------------------------------------- OTA
+static bool s_otaUploadOk = false;
+
+static void hOta() {
+  String j = "{\"current\":\"" + otaVersion() + "\",\"latest\":\"" + ota.latest +
+             "\",\"available\":" + String(ota.available ? "true" : "false") +
+             ",\"busy\":" + String(ota.busy ? "true" : "false") +
+             ",\"auto\":" + String(cfg.otaAuto ? "true" : "false") +
+             ",\"url\":\"" + String(cfg.otaUrl) + "\"" +
+             ",\"error\":\"" + ota.error + "\",\"message\":\"" + ota.message + "\"" +
+             ",\"progress\":" + String(ota.progress) + ",\"target\":\"" + ota.target + "\",\"targetSize\":" + String(ota.targetSize) + "}";
+  sendJson(j);
+}
+
+static void hOtaCheck() {
+  bool install = server.hasArg("install") && server.arg("install").toInt() != 0;
+  otaRequestCheck(install);
+  sendJson("{\"ok\":true}");
+}
+
+static void hOtaUrl() {
+  if (server.hasArg("url")) otaSetUrl(server.arg("url"));
+  if (server.hasArg("auto")) {
+    cfg.otaAuto = server.arg("auto").toInt() != 0;
+    settingsSave();
+  }
+  sendJson("{\"ok\":true}");
+}
+
+static void hOtaUploadWrite() {
+  HTTPUpload &up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    s_otaUploadOk = otaWriteBegin();
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (s_otaUploadOk && !otaWriteChunk(up.buf, up.currentSize)) s_otaUploadOk = false;
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (s_otaUploadOk && !otaWriteEnd()) s_otaUploadOk = false;
+  }
+}
+
+static void hOtaUploadDone() {
+  bool ok = s_otaUploadOk;
+  s_otaUploadOk = false;
+  if (ok) {
+    sendJson("{\"ok\":true,\"reboot\":true}");
+    delay(400);
+    ESP.restart();
+  } else {
+    sendJson("{\"error\":\"" + ota.error + "\"}", 500);
+  }
+}
+
 static void hNotFound() { sendJson("{\"error\":\"not found\"}", 404); }
 
 // ---------------------------------------------------------------- setup
@@ -319,6 +373,10 @@ static void httpBegin() {
   server.on("/api/settings", HTTP_GET, hSettings);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/ap", HTTP_POST, hAp);
+  server.on("/api/ota", HTTP_GET, hOta);
+  server.on("/api/ota/check", HTTP_POST, hOtaCheck);
+  server.on("/api/ota/url", HTTP_POST, hOtaUrl);
+  server.on("/api/ota/upload", HTTP_POST, hOtaUploadDone, hOtaUploadWrite);
   server.on("/api/mode", HTTP_POST, hMode);
   server.on("/api/screen", HTTP_POST, hScreen);
   server.on("/api/setup", HTTP_POST, hSetup);
@@ -351,6 +409,7 @@ void setup() {
 
   bleBegin();
   httpBegin();
+  otaBegin();
 
 
   Serial.printf("\n%s %s\n", FW_NAME, FW_VERSION);
@@ -365,6 +424,30 @@ void setup() {
 }
 
 static uint32_t wifiDownSince = 0;
+static uint32_t s_lastProbe = 0;
+static uint8_t s_probeFails = 0;
+
+// The mesh access points sometimes drop the station without telling the
+// Wi-Fi stack, so WiFi.status() keeps saying "connected". Probe the gateway
+// and force a reconnect when it stops answering.
+static void linkProbe() {
+  if (millis() - s_lastProbe < 60000UL) return;
+  s_lastProbe = millis();
+  IPAddress gw = WiFi.gatewayIP();
+  if ((uint32_t)gw == 0) return;
+  WiFiClient c;
+  bool ok = c.connect(gw, 80, 700);
+  if (!ok) ok = c.connect(gw, 53, 700);
+  c.stop();
+  if (ok) {
+    s_probeFails = 0;
+  } else if (++s_probeFails >= 2) {
+    s_probeFails = 0;
+    Serial.println("gateway unreachable, reconnecting");
+    wifiReconnect();
+    screensRequest();
+  }
+}
 
 static void wifiWatchdog() {
   if (cfg.mode != 0 || wifiIsAp()) {
@@ -373,6 +456,7 @@ static void wifiWatchdog() {
   }
   if (WiFi.status() == WL_CONNECTED) {
     wifiDownSince = 0;
+    linkProbe();
     return;
   }
   if (wifiDownSince == 0) {
@@ -415,5 +499,6 @@ void loop() {
     bleSendJson(appStatusJson());
   }
 
+  otaLoop();
   appLoop();
 }

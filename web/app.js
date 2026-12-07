@@ -151,8 +151,39 @@ $('bGame').onclick=()=>{
     body:JSON.stringify({type:+$('gtype').value,round:+$('ground').value||1,players})})
    .then(()=>{msg('Scoreboard saved.');poll();});
 };
+
+$('bOtaUrl').onclick=()=>{const u=$('otaUrl').value.trim();
+  fetch('/api/ota/url',{method:'POST',body:new URLSearchParams({url:u})})
+   .then(()=>msg('Update URL saved.'));};
+$('bOtaCheck').onclick=()=>fetch('/api/ota/check',{method:'POST'}).then(()=>{msg('Checking for updates...');setTimeout(poll,1500);});
+$('bOtaInstall').onclick=()=>{if(!confirm('Download and install the update? The frame reboots.'))return;
+  fetch('/api/ota/check?install=1',{method:'POST'}).then(()=>msg('Installing. The frame reboots when it is done.'));};
+$('otaAuto').onchange=()=>fetch('/api/ota/url',{method:'POST',body:new URLSearchParams({auto:$('otaAuto').checked?1:0})})
+  .then(()=>msg('Automatic updates ' + ($('otaAuto').checked?'on':'off') + '.'));
+$('bOtaUpload').onclick=()=>{
+  const f=$('otaFile').files[0];
+  if(!f)return msg('Choose a .bin file first');
+  if(!confirm('Flash ' + f.name + ' (' + Math.round(f.size/1024) + ' KB)? The frame reboots.'))return;
+  const fd=new FormData();fd.append('f',f,'firmware.bin');
+  msg('Uploading firmware...');
+  fetch('/api/ota/upload',{method:'POST',body:fd})
+   .then(r=>r.json()).then(j=>msg(j.ok?'Firmware written, rebooting.':'Upload failed: '+(j.error||'')))
+   .catch(e=>msg('Upload failed: '+e.message));
+};
+window.onOta=function(o){
+  $('otaUrl').value=o.url||'';
+  $('otaAuto').checked=!!o.auto;
+  let t='current '+o.current;
+  if(o.busy)t+=' | working...';
+  else if(o.error)t+=' | '+o.error;
+  else if(o.available)t+=' | '+o.latest+' available';
+  else if(o.message)t+=' | '+o.message;
+  $('otaInfo').textContent=t;
+};
+
 window.onStatus=function(s){
   try{
+    if(s.ota)window.onOta(s.ota);
     $('modeRow').querySelectorAll('button').forEach(b=>
       b.style.fontWeight=b.dataset.mode===s.screen?'700':'400');
     $('modeRow').querySelectorAll('button').forEach(b=>

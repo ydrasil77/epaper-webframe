@@ -91,6 +91,61 @@ draw it in a portrait layout for a frame that stands upright.
 
 ---
 
+## 1b. Firmware update over the air
+
+The web menu has a **Firmware update** card: set the manifest URL, press
+*Check for updates*, then *Install now*. The frame also checks automatically on
+boot and every 6 hours when the URL is set.
+
+### Manifest
+
+```json
+{"version": "2.2.1",
+ "url": "https://github.com/<user>/<repo>/releases/download/v2.2.1/firmware.bin"}
+```
+
+Place `version.json` and the compiled `.bin` where both are reachable from the
+frame. With GitHub: create a release, attach the `.bin`, and use the raw URL of
+`version.json` (for example a `gh-pages` branch or a release asset).
+
+### How it works
+
+1. Fetch the manifest over HTTPS (certificate not validated, see below).
+2. Compare `version` with the running `FW_VERSION`.
+3. Download the image in 8 KB ranges. Each range is a separate request, so a
+   dropped link costs one range, not the whole transfer.
+4. Write with `esp_ota_write`, then `esp_ota_set_boot_partition` and reboot.
+5. The new image confirms itself after 10 s (`esp_ota_mark_app_valid_cancel_rollback`).
+   A crash loop before that point makes the bootloader return to the old slot.
+
+Manual alternative: *Upload .bin* in the same card, or
+`curl -F f=@firmware.bin http://<frame>/api/ota/upload`. Both write the same way.
+
+### Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/ota` | state: current, latest, available, progress, error |
+| POST | `/api/ota/check` | check only; `?install=1` downloads and flashes |
+| POST | `/api/ota/url` | form fields `url`, `auto` |
+| POST | `/api/ota/upload` | multipart `.bin` upload |
+
+### Security
+
+HTTPS without certificate validation: a man-in-the-middle could serve a
+different image. The link is fine for a hobby device on a trusted network, but
+not a defence against a targeted attacker. A pinned certificate or signed
+images (secure boot) would be the next step.
+
+### Notes
+
+* The frame needs internet (station mode). Access-point and Bluetooth-only modes
+  cannot update.
+* The download needs roughly 40 KB of heap for the TLS session; the ESP32-C3 has
+  enough, but avoid running a screen refresh at the same time.
+
+---
+
 ## 2. Build
 
 Tools used: Arduino CLI 1.5 or newer, core `esp32:esp32` **3.3.12**.
@@ -99,13 +154,22 @@ Tools used: Arduino CLI 1.5 or newer, core `esp32:esp32` **3.3.12**.
 arduino-cli core install esp32:esp32@3.3.12
 arduino-cli lib install "GxEPD2" "Adafruit GFX Library" "Adafruit BusIO" "ArduinoJson"
 
-arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=no_ota" .
+arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=custom" .
 arduino-cli upload  -p /dev/ttyACM0 \
-  --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=no_ota" .
+  --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=custom" .
 ```
 
-`PartitionScheme=no_ota` gives a 2 MB application partition and 1.9 MB LittleFS.
-OTA is not used; updates go over USB.
+`PartitionScheme=custom` uses the sketch's `partitions.csv`:
+
+| Partition | Offset | Size |
+|---|---|---|
+| app0 (ota_0) | 0x10000 | 1.625 MB |
+| app1 (ota_1) | 0x1B0000 | 1.625 MB |
+| spiffs | 0x350000 | 640 KB (~65 frames) |
+
+Two application slots enable A/B updates: the new image is written to the idle
+slot and the bootloader switches to it after a reboot. The application must stay
+below 1,625 KB; the build is currently about 1.61 MB.
 
 ### Serial permissions
 

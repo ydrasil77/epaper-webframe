@@ -69,6 +69,9 @@ void settingsLoad() {
   cfg.lon = prefs.getFloat("lon", 0.0f);
   strlcpy(cfg.tz, prefs.getString("tz", "CET-1CEST,M3.5.0,M10.5.0/3").c_str(), sizeof(cfg.tz));
 
+  strlcpy(cfg.otaUrl, prefs.getString("otaUrl", "").c_str(), sizeof(cfg.otaUrl));
+  cfg.otaAuto = prefs.getBool("otaAuto", true);
+
   cfg.game = prefs.getUChar("game", GAME_SETTLERS);
   cfg.round = prefs.getUShort("round", 1);
   cfg.nplayers = prefs.getUChar("np", 0);
@@ -110,6 +113,9 @@ void settingsSave() {
   prefs.putFloat("lat", cfg.lat);
   prefs.putFloat("lon", cfg.lon);
   prefs.putString("tz", cfg.tz);
+
+  prefs.putString("otaUrl", cfg.otaUrl);
+  prefs.putBool("otaAuto", cfg.otaAuto);
 
   prefs.putUChar("game", cfg.game);
   prefs.putUShort("round", cfg.round);
@@ -153,7 +159,7 @@ bool frameRead(int index, uint8_t *buf) {
 }
 
 bool frameWrite(int index, const uint8_t *buf) {
-  if (index < 0 || index >= MAX_FRAMES) return false;
+  if (index < 0 || index >= frameCapacity()) return false;
   File f = LittleFS.open(framePath(index), "w");
   if (!f) return false;
   size_t put = f.write(buf, FRAME_BYTES);
@@ -172,6 +178,14 @@ bool frameDeleteAll() {
     f = dir.openNextFile();
   }
   return true;
+}
+
+int frameCapacity() {
+  size_t total = LittleFS.totalBytes();
+  if (total < 65536) return 8;
+  int cap = (int)((total - 32768) / FRAME_BYTES);
+  if (cap > MAX_FRAMES) cap = MAX_FRAMES;
+  return cap < 4 ? 4 : cap;
 }
 
 size_t storeUsed() { return LittleFS.usedBytes(); }

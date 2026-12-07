@@ -3,6 +3,7 @@
 #include "netwifi.h"
 #include "screens.h"
 #include "weather.h"
+#include "ota.h"
 
 #include <driver/usb_serial_jtag.h>
 
@@ -50,7 +51,7 @@ void appShow(const uint8_t *fb) {
 
 void appAdd(const uint8_t *fb) {
   int n = frameCount();
-  if (n >= MAX_FRAMES) return;
+  if (n >= frameCapacity()) return;
   frameWrite(n, fb);
 }
 
@@ -139,7 +140,7 @@ String appStatusJson() {
   j += ",\"playing\":" + String(app.playing ? "true" : "false");
   j += ",\"interval\":" + String(app.interval);
   j += ",\"frames\":" + String(frameCount());
-  j += ",\"maxFrames\":" + String(MAX_FRAMES);
+  j += ",\"maxFrames\":" + String(frameCapacity());
   j += ",\"minInterval\":" + String(MIN_INTERVAL);
   j += ",\"vbat\":" + String(st.vbat, 2);
   j += ",\"pct\":" + String(st.pct);
@@ -173,6 +174,14 @@ String appStatusJson() {
   }
   j += "]}";
   j += ",\"epd\":\"" + String(epdLog) + "\"";
+  j += ",\"heap\":" + String((unsigned)ESP.getFreeHeap());
+  j += ",\"ota\":{\"current\":\"" + otaVersion() + "\",\"latest\":\"" + ota.latest +
+       "\",\"available\":" + String(ota.available ? "true" : "false") +
+       ",\"busy\":" + String(ota.busy ? "true" : "false") +
+       ",\"auto\":" + String(cfg.otaAuto ? "true" : "false") +
+       ",\"url\":\"" + String(cfg.otaUrl) + "\"" +
+       ",\"error\":\"" + ota.error + "\",\"message\":\"" + ota.message + "\"" +
+       ",\"progress\":" + String(ota.progress) + ",\"target\":\"" + ota.target + "\",\"targetSize\":" + String(ota.targetSize) + "}";
   j += "}";
   return j;
 }

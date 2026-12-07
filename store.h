@@ -41,6 +41,9 @@ struct Settings {
   float lon;
   char tz[48];
 
+  char otaUrl[160];  // manifest URL (version.json)
+  bool otaAuto;
+
   uint8_t game;      // GameType
   uint16_t round;
   uint8_t nplayers;
@@ -63,5 +66,6 @@ bool frameRead(int index, uint8_t *buf);
 bool frameWrite(int index, const uint8_t *buf);
 bool frameDeleteAll();
 
+int frameCapacity();
 size_t storeUsed();
 size_t storeTotal();
