@@ -2,6 +2,8 @@
 #include "app.h"
 #include "store.h"
 #include "netwifi.h"
+#include "screens.h"
+#include "screens.h"
 
 #include <driver/usb_serial_jtag.h>
 #include <ArduinoJson.h>
@@ -77,7 +79,12 @@ static void handle(uint8_t type, const uint8_t *p, uint16_t n) {
       String j = String("{\"name\":\"") + FW_NAME + "\",\"version\":\"" + FW_VERSION + "\"" +
                  ",\"ip\":\"" + st.ip + "\",\"mode\":\"" + (cfg.mode == MODE_BLE ? "ble" : "wifi") + "\"" +
                  ",\"frames\":" + String(frameCount()) + ",\"free\":" + String((unsigned)(storeTotal() - storeUsed())) +
-                 ",\"epd\":\"" + String(epdLog) + "\"}";
+                 ",\"epd\":\"" + String(epdLog) + "\"" +
+                 ",\"diag\":\"" + String(app.busy) + "/" + String(epdBusy()) + "/" +
+                 String(screensDirty()) + "/" + String(cfg.screen) + "\"" +
+                 ",\"up\":\"" + String((unsigned long)millis()) + "/" +
+                 String((unsigned long)epdUntil()) + "/" + String((unsigned long)epdCalls) + "\"" +
+                 ",\"heap\":" + String((unsigned)ESP.getFreeHeap()) + "}";
       reply(j, type);
       break;
     }

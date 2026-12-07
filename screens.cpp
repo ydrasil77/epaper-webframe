@@ -10,6 +10,13 @@
 #include <time.h>
 
 static bool s_dirty = true;
+// Canvases are allocated once at boot, before Wi-Fi and Bluetooth take the
+// heap. Allocating them inside a draw fails on the C3 (~7 KB free later) and
+// a null buffer would crash the firmware.
+static GFXcanvas1 *s_landB = nullptr;
+static GFXcanvas1 *s_landR = nullptr;
+static GFXcanvas1 *s_portB = nullptr;
+static GFXcanvas1 *s_portR = nullptr;
 static uint32_t s_lastDraw = 0;
 static uint32_t s_lastWeather = 0;
 
@@ -21,6 +28,12 @@ void screensBegin() {
   s_dirty = true;
   s_lastDraw = 0;
   s_lastWeather = 0;
+  if (!s_landB) s_landB = new GFXcanvas1(EPD_W, EPD_H);
+  if (!s_landR) s_landR = new GFXcanvas1(EPD_W, EPD_H);
+  if (!s_portB) s_portB = new GFXcanvas1(EPD_H, EPD_W);
+  if (!s_portR) s_portR = new GFXcanvas1(EPD_H, EPD_W);
+  Serial.printf("screens: canvases %p %p %p %p heap=%u\n", s_landB, s_landR, s_portB, s_portR,
+                (unsigned)ESP.getFreeHeap());
 }
 
 void screensRequest() { s_dirty = true; }
@@ -317,8 +330,15 @@ static void drawSettings(GFXcanvas1 &black, GFXcanvas1 &red) {
 // ---------------------------------------------------------------- public
 void screensDraw() {
   int w = canvasW(), h = canvasH();
-  GFXcanvas1 black(w, h);
-  GFXcanvas1 red(w, h);
+  Serial.printf("draw: heap=%u w=%d h=%d\n", (unsigned)ESP.getFreeHeap(), w, h);
+  if (!s_landB || !s_landR || !s_portB || !s_portR || !s_landB->getBuffer() ||
+      !s_landR->getBuffer() || !s_portB->getBuffer() || !s_portR->getBuffer()) {
+    Serial.println("draw: no canvas, skipped");
+    s_dirty = false;
+    return;
+  }
+  GFXcanvas1 &black = landscape() ? *s_landB : *s_portB;
+  GFXcanvas1 &red = landscape() ? *s_landR : *s_portR;
 
   switch (cfg.screen) {
     case SCREEN_TABLE: drawTable(black, red); break;

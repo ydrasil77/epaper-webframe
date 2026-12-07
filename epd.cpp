@@ -59,6 +59,7 @@ static void drawPlanes(const uint8_t *black, const uint8_t *red) {
     display.setRotation(1);
     s_inited = true;
   }
+  Serial.println("epd: fill");
   display.setFullWindow();
   display.fillScreen(GxEPD_WHITE);
   for (int y = 0; y < EPD_H; y++) {
@@ -74,7 +75,9 @@ static void drawPlanes(const uint8_t *black, const uint8_t *red) {
     }
   }
   uint32_t t0 = millis();
+  Serial.println("epd: display");
   display.display(false);
+  Serial.println("epd: display done");
   // The busy line of this module never asserts, so the driver returns at once.
   // Hold the power and the bus for the panel's own cycle (~20 s) and keep the
   // USB link and the web server serviced meanwhile.
@@ -97,6 +100,7 @@ void epdDrawPlanes(const uint8_t *black, const uint8_t *red, int w, int h, uint8
     display.setRotation(0);
     s_inited = true;
   }
+  Serial.println("epd: fill");
   display.setFullWindow();
   display.fillScreen(GxEPD_WHITE);
   int rowB = (w + 7) / 8;
@@ -123,13 +127,18 @@ void epdDrawPlanes(const uint8_t *black, const uint8_t *red, int w, int h, uint8
   }
   // The panel needs about 20 s, but its busy line is unusable. Do not block
   // the main loop: return at once and finish in epdService().
+  Serial.println("epd: display");
   display.display(false);
+  Serial.println("epd: display done");
   s_until = millis() + 20000;
 }
 
 bool epdBusy() { return s_inited; }
+uint32_t epdUntil() { return s_until; }
 
+uint32_t epdCalls = 0;
 void epdService() {
+  epdCalls++;
   if (!s_inited) return;
   if ((int32_t)(millis() - s_until) < 0) return;
   display.hibernate();
