@@ -33,6 +33,8 @@ else
 fi
 
 echo
-echo "Manifest: https://raw.githubusercontent.com/$REPO/$BRANCH/version.json"
+OWNER=$(echo "$REPO" | cut -d/ -f1)
+NAME=$(echo "$REPO" | cut -d/ -f2)
+echo "Manifest: https://$OWNER.github.io/$NAME/version.json"
 echo "Set that URL in the frame menu once; later releases need only this script."
 rm -rf "$TMP"

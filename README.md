@@ -97,11 +97,28 @@ The web menu has a **Firmware update** card: set the manifest URL, press
 *Check for updates*, then *Install now*. The frame also checks automatically on
 boot and every 6 hours when the URL is set.
 
+### This repository
+
+* Code: <https://github.com/ydrasil77/epaper-webframe>
+* Manifest: <https://ydrasil77.github.io/epaper-webframe/version.json>
+* Releases: <https://github.com/ydrasil77/epaper-webframe/releases>
+
+Set the manifest URL in the frame menu once. Every later release is then one
+command:
+
+```bash
+# bump FW_VERSION in config.h, then:
+./tools/release.sh
+```
+
+It builds, checks the slot size, publishes the release with `firmware.bin`,
+rewrites `version.json`, pushes, and the frame picks it up on its next check.
+
 ### Manifest
 
 ```json
-{"version": "2.2.1",
- "url": "https://github.com/<user>/<repo>/releases/download/v2.2.1/firmware.bin"}
+{"version": "2.2.2",
+ "url": "https://github.com/ydrasil77/epaper-webframe/releases/download/v2.2.2/firmware.bin"}
 ```
 
 Place `version.json` and the compiled `.bin` where both are reachable from the
