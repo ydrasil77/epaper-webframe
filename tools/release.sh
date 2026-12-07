@@ -16,6 +16,8 @@ echo "== build $VER =="
 ./tools/build.sh
 
 BIN=$(ls -t ~/.cache/arduino/sketches/*/epaper-webframe.ino.bin | head -1)
+TMP=$(mktemp -d)
+cp "$BIN" "$TMP/firmware.bin"
 ASSET="https://github.com/$REPO/releases/download/v$VER/firmware.bin"
 printf '{"version":"%s","url":"%s"}\n' "$VER" "$ASSET" > version.json
 
@@ -25,11 +27,12 @@ git commit -m "Release $VER" || true
 git push
 
 if gh release view "v$VER" >/dev/null 2>&1; then
-  gh release upload "v$VER" "$BIN#firmware.bin" --clobber
+  gh release upload "v$VER" "$TMP/firmware.bin" --clobber
 else
-  gh release create "v$VER" "$BIN#firmware.bin" --title "$VER" --notes "Firmware $VER"
+  gh release create "v$VER" "$TMP/firmware.bin" --title "$VER" --notes "Firmware $VER"
 fi
 
 echo
 echo "Manifest: https://raw.githubusercontent.com/$REPO/$BRANCH/version.json"
 echo "Set that URL in the frame menu once; later releases need only this script."
+rm -rf "$TMP"
