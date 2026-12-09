@@ -10,8 +10,9 @@
 #include <Adafruit_GFX.h>
 #include <GxEPD2_3C.h>
 
-GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT> display(
-    GxEPD2_290_C90c(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
+// Built at runtime so the reset pin can come from settings (the frame uses
+// GPIO 10, the ESP32-C3 SuperMini wiring uses GPIO 0).
+static GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT> *display = nullptr;
 
 static bool s_inited = false;
 static uint32_t s_until = 0;
@@ -26,57 +27,62 @@ void epdPower(bool on) {
 // A fresh GxEPD2 instance does not reset the panel on its first init, so a
 // panel left in deep sleep would ignore every command. Pulse the reset line.
 static void hwReset() {
-  pinMode(EPD_RST, OUTPUT);
-  digitalWrite(EPD_RST, HIGH);
+  int rst = cfg.rstPin;
+  pinMode(rst, OUTPUT);
+  digitalWrite(rst, HIGH);
   delay(30);
-  digitalWrite(EPD_RST, LOW);
+  digitalWrite(rst, LOW);
   delay(30);
-  digitalWrite(EPD_RST, HIGH);
+  digitalWrite(rst, HIGH);
   delay(60);
 }
 
 void epdBegin() {
+  if (!display) {
+    display = new GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT>(
+        GxEPD2_290_C90c(EPD_CS, EPD_DC, cfg.rstPin, EPD_BUSY));
+  }
   epdPower(true);
   delay(50);
   hwReset();
   SPI.begin(EPD_SCK, -1, EPD_MOSI, EPD_CS);
-  display.init(115200, true, 2, false);
-  display.setRotation(1);          // logical 296x128
-  display.setFullWindow();
+  display->init(115200, true, 2, false);
+  display->setRotation(1);          // logical 296x128
+  display->setFullWindow();
   s_inited = true;
 }
 
 void epdSleep() {
   if (!s_inited) return;
-  display.hibernate();
+  display->hibernate();
   s_inited = false;
 }
 
 static void drawPlanes(const uint8_t *black, const uint8_t *red) {
   if (!s_inited) {
     hwReset();
-    display.init(115200, true, 2, false);
-    display.setRotation(1);
+    display->init(115200, true, 2, false);
+    display->setRotation(1);
     s_inited = true;
   }
   Serial.println("epd: fill");
-  display.setFullWindow();
-  display.fillScreen(GxEPD_WHITE);
+  display->setFullWindow();
+  display->fillScreen(GxEPD_WHITE);
   for (int y = 0; y < EPD_H; y++) {
     const uint8_t *brow = black + y * FRAME_ROW_BYTES;
     const uint8_t *rrow = red + y * FRAME_ROW_BYTES;
     for (int x = 0; x < EPD_W; x++) {
       uint8_t m = 0x80 >> (x & 7);
       if (rrow[x >> 3] & m) {
-        display.drawPixel(x, y, GxEPD_RED);
+        display->drawPixel(x, y, GxEPD_RED);
       } else if (brow[x >> 3] & m) {
-        display.drawPixel(x, y, GxEPD_BLACK);
+        display->drawPixel(x, y, GxEPD_BLACK);
       }
     }
   }
   uint32_t t0 = millis();
   Serial.println("epd: display");
-  display.display(false);
+  display->display(false);
   Serial.println("epd: display done");
   // The busy line of this module never asserts, so the driver returns at once.
   // Hold the power and the bus for the panel's own cycle (~20 s) and keep the
@@ -85,7 +91,7 @@ static void drawPlanes(const uint8_t *black, const uint8_t *red) {
     delay(10);
     if (epdIdleHook) epdIdleHook();
   }
-  display.hibernate();
+  display->hibernate();
   s_inited = false;
   snprintf(epdLog, sizeof(epdLog), "refresh %lu ms", (unsigned long)(millis() - t0));
 }
@@ -96,13 +102,13 @@ static void drawPlanes(const uint8_t *black, const uint8_t *red) {
 void epdDrawPlanes(const uint8_t *black, const uint8_t *red, int w, int h, uint8_t rotation) {
   if (!s_inited) {
     hwReset();
-    display.init(115200, true, 2, false);
-    display.setRotation(0);
+    display->init(115200, true, 2, false);
+    display->setRotation(0);
     s_inited = true;
   }
   Serial.println("epd: fill");
-  display.setFullWindow();
-  display.fillScreen(GxEPD_WHITE);
+  display->setFullWindow();
+  display->fillScreen(GxEPD_WHITE);
   int rowB = (w + 7) / 8;
   for (int y = 0; y < h; y++) {
     const uint8_t *b = black + y * rowB;
@@ -122,13 +128,13 @@ void epdDrawPlanes(const uint8_t *black, const uint8_t *red, int w, int h, uint8
         py = y;
         if (rotation == 3) { px = EPD_H - 1 - px; py = EPD_W - 1 - py; }
       }
-      display.drawPixel(px, py, isRed ? GxEPD_RED : GxEPD_BLACK);
+      display->drawPixel(px, py, isRed ? GxEPD_RED : GxEPD_BLACK);
     }
   }
   // The panel needs about 20 s, but its busy line is unusable. Do not block
   // the main loop: return at once and finish in epdService().
   Serial.println("epd: display");
-  display.display(false);
+  display->display(false);
   Serial.println("epd: display done");
   s_until = millis() + 20000;
 }
@@ -141,7 +147,7 @@ void epdService() {
   epdCalls++;
   if (!s_inited) return;
   if ((int32_t)(millis() - s_until) < 0) return;
-  display.hibernate();
+  display->hibernate();
   s_inited = false;
   snprintf(epdLog, sizeof(epdLog), "refresh 20000 ms");
 }

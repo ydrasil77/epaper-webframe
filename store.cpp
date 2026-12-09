@@ -64,6 +64,7 @@ void settingsLoad() {
 
   cfg.screen = prefs.getUChar("screen", SCREEN_PICTURE);
   cfg.rotation = prefs.getUChar("rot", 0) & 3;
+  cfg.rstPin = prefs.getUChar("rst", EPD_RST);
   strlcpy(cfg.place, prefs.getString("place", "").c_str(), sizeof(cfg.place));
   cfg.lat = prefs.getFloat("lat", 0.0f);
   cfg.lon = prefs.getFloat("lon", 0.0f);
@@ -109,6 +110,7 @@ void settingsSave() {
 
   prefs.putUChar("screen", cfg.screen);
   prefs.putUChar("rot", cfg.rotation);
+  prefs.putUChar("rst", cfg.rstPin);
   prefs.putString("place", cfg.place);
   prefs.putFloat("lat", cfg.lat);
   prefs.putFloat("lon", cfg.lon);

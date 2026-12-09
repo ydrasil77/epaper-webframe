@@ -85,7 +85,7 @@ static void handle(uint8_t type, const uint8_t *p, uint16_t n) {
                  String(screensDirty()) + "/" + String(cfg.screen) + "\"" +
                  ",\"up\":\"" + String((unsigned long)millis()) + "/" +
                  String((unsigned long)epdUntil()) + "/" + String((unsigned long)epdCalls) + "\"" +
-                 ",\"heap\":" + String((unsigned)ESP.getFreeHeap()) + "}";
+                 ",\"heap\":" + String((unsigned)ESP.getFreeHeap()) + ",\"rst\":" + String(cfg.rstPin) + "}";
       reply(j, type);
       break;
     }
@@ -127,6 +127,8 @@ static void handle(uint8_t type, const uint8_t *p, uint16_t n) {
       JsonDocument doc;
       if (deserializeJson(doc, p, n) == DeserializationError::Ok) {
         if (doc["showIp"].is<int>()) cfg.showIp = doc["showIp"].as<int>() != 0;
+        if (doc["rst"].is<int>()) cfg.rstPin = (uint8_t)doc["rst"].as<int>();
+        if (doc["rotation"].is<int>()) cfg.rotation = (uint8_t)doc["rotation"].as<int>() & 3;
         settingsSave();
         reply("{\"ok\":true}", type);
       } else {
