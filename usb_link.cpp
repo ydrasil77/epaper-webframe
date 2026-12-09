@@ -21,6 +21,7 @@ enum : uint8_t {
   USB_WIFI = 9,
   USB_MODE = 10,
   USB_REBOOT = 11,
+  USB_SCREEN = 12,
 };
 
 static uint8_t s_buf[FRAME_BYTES];
@@ -163,6 +164,14 @@ static void handle(uint8_t type, const uint8_t *p, uint16_t n) {
       }
       break;
     }
+    case USB_SCREEN:
+      if (n >= 1) {
+        appSetScreen(p[0]);
+        reply("{\"ok\":true,\"screen\":" + String(p[0]) + "}", type);
+      } else {
+        reply("{\"error\":\"screen index missing\"}", type);
+      }
+      break;
     case USB_REBOOT:
       reply("{\"ok\":true,\"reboot\":true}", type);
       delay(250);

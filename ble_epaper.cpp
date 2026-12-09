@@ -168,12 +168,17 @@ bool bleIsConnected() { return s_connected; }
 
 void bleBegin() {
   if (!s_frameBuf) s_frameBuf = (uint8_t *)calloc(1, FRAME_BYTES);
-  if (!BLEDevice::init(BLE_NAME_DEFAULT)) return;
+  Serial.println("ble: init");
+  if (!BLEDevice::init(BLE_NAME_DEFAULT)) { Serial.println("ble: init failed"); return; }
+  Serial.println("ble: init ok");
+  Serial.println("ble: server");
   srv = BLEDevice::createServer();
+  Serial.println("ble: service");
   srv->setCallbacks(new ServerCB());
   srv->advertiseOnDisconnect(true);
 
   BLEService *svc = srv->createService(BLE_UUID_SERVICE);
+  Serial.println("ble: chars");
 
   chStatus = svc->createCharacteristic(BLE_UUID_STATUS, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
   chStatus->addDescriptor(new BLE2902());
@@ -189,6 +194,7 @@ void bleBegin() {
   chInfo->setCallbacks(new InfoCB());
 
   svc->start();
+  Serial.println("ble: started");
 
   BLEAdvertising *adv = BLEDevice::getAdvertising();
   adv->addServiceUUID(BLE_UUID_SERVICE);
@@ -196,6 +202,7 @@ void bleBegin() {
   adv->setMinPreferred(0x06);
   adv->setMaxPreferred(0x12);
   BLEDevice::startAdvertising();
+  Serial.println("ble: advertising");
 }
 
 void bleScanAndReport() {

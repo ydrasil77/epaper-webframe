@@ -45,7 +45,7 @@ ROW = 37
 PLANE = ROW * H
 FRAME = PLANE * 2
 
-T_INFO, T_SHOW, T_ADD, T_CLEAR, T_PLAY, T_STOP, T_STATUS, T_SETTINGS, T_WIFI, T_MODE, T_REBOOT = range(1, 12)
+T_INFO, T_SHOW, T_ADD, T_CLEAR, T_PLAY, T_STOP, T_STATUS, T_SETTINGS, T_WIFI, T_MODE, T_REBOOT, T_SCREEN = range(1, 13)
 
 
 def crc16(data: bytes) -> int:
@@ -208,6 +208,8 @@ def main():
     sub.add_parser("clear")
     sub.add_parser("status-screen")
     sub.add_parser("reboot")
+    p_scr = sub.add_parser("screen")
+    p_scr.add_argument("value", choices=["picture", "table", "game", "settings"])
 
     p_show = sub.add_parser("show")
     p_show.add_argument("image")
@@ -247,6 +249,9 @@ def main():
             print(json.dumps(link.send(T_STOP)))
         elif args.cmd == "status-screen":
             print(json.dumps(link.send(T_STATUS)))
+        elif args.cmd == "screen":
+            idx = {"picture": 0, "table": 1, "game": 2, "settings": 3}[args.value]
+            print(json.dumps(link.send(T_SCREEN, bytes([idx]))))
         elif args.cmd == "reboot":
             print(json.dumps(link.send(T_REBOOT)))
             link.close()

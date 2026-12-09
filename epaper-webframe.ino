@@ -404,12 +404,18 @@ void setup() {
     WiFi.mode(WIFI_STA);
     WiFi.disconnect();
   }
+  // Bluetooth starts in its own task: on some boards the controller init
+  // blocks, and that must not stop the display or the network.
+  Serial.println("setup: ble task");
+  xTaskCreate([](void *) { bleBegin(); vTaskDelete(NULL); }, "ble", 8192, nullptr, 3, nullptr);
+  Serial.println("setup: wifi");
   wifiStart();
+  Serial.println("setup: time");
   configTzTime(cfg.tz, "pool.ntp.org", "time.cloudflare.com");
-
-  bleBegin();
+  Serial.println("setup: http");
   httpBegin();
   otaBegin();
+  Serial.println("setup: done");
 
 
   Serial.printf("\n%s %s\n", FW_NAME, FW_VERSION);
