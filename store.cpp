@@ -65,6 +65,11 @@ void settingsLoad() {
   cfg.screen = prefs.getUChar("screen", SCREEN_PICTURE);
   cfg.rotation = prefs.getUChar("rot", 0) & 3;
   cfg.rstPin = prefs.getUChar("rst", EPD_RST);
+  cfg.sckPin = prefs.getUChar("sck", EPD_SCK);
+  cfg.mosiPin = prefs.getUChar("mosi", EPD_MOSI);
+  cfg.csPin = prefs.getUChar("cs", EPD_CS);
+  cfg.dcPin = prefs.getUChar("dc", EPD_DC);
+  cfg.busyPin = prefs.getUChar("busy", EPD_BUSY);
   strlcpy(cfg.place, prefs.getString("place", "").c_str(), sizeof(cfg.place));
   cfg.lat = prefs.getFloat("lat", 0.0f);
   cfg.lon = prefs.getFloat("lon", 0.0f);
@@ -111,6 +116,11 @@ void settingsSave() {
   prefs.putUChar("screen", cfg.screen);
   prefs.putUChar("rot", cfg.rotation);
   prefs.putUChar("rst", cfg.rstPin);
+  prefs.putUChar("sck", cfg.sckPin);
+  prefs.putUChar("mosi", cfg.mosiPin);
+  prefs.putUChar("cs", cfg.csPin);
+  prefs.putUChar("dc", cfg.dcPin);
+  prefs.putUChar("busy", cfg.busyPin);
   prefs.putString("place", cfg.place);
   prefs.putFloat("lat", cfg.lat);
   prefs.putFloat("lon", cfg.lon);

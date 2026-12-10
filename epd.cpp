@@ -40,12 +40,12 @@ static void hwReset() {
 void epdBegin() {
   if (!display) {
     display = new GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT>(
-        GxEPD2_290_C90c(EPD_CS, EPD_DC, cfg.rstPin, EPD_BUSY));
+        GxEPD2_290_C90c(cfg.csPin, cfg.dcPin, cfg.rstPin, cfg.busyPin));
   }
   epdPower(true);
   delay(50);
   hwReset();
-  SPI.begin(EPD_SCK, -1, EPD_MOSI, EPD_CS);
+  SPI.begin(cfg.sckPin, -1, cfg.mosiPin, cfg.csPin);
   display->init(115200, true, 2, false);
   display->setRotation(1);          // logical 296x128
   display->setFullWindow();

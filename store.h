@@ -36,7 +36,8 @@ struct Settings {
 
   uint8_t screen;    // ScreenMode
   uint8_t rotation;  // 0..3
-  uint8_t rstPin;    // panel reset GPIO (10 on the frame, 0 on the SuperMini)
+  uint8_t rstPin;    // panel reset GPIO
+  uint8_t sckPin, mosiPin, csPin, dcPin, busyPin;  // panel bus pins
   char place[33];
   float lat;
   float lon;

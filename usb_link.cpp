@@ -128,6 +128,11 @@ static void handle(uint8_t type, const uint8_t *p, uint16_t n) {
       if (deserializeJson(doc, p, n) == DeserializationError::Ok) {
         if (doc["showIp"].is<int>()) cfg.showIp = doc["showIp"].as<int>() != 0;
         if (doc["rst"].is<int>()) cfg.rstPin = (uint8_t)doc["rst"].as<int>();
+        if (doc["sck"].is<int>()) cfg.sckPin = (uint8_t)doc["sck"].as<int>();
+        if (doc["mosi"].is<int>()) cfg.mosiPin = (uint8_t)doc["mosi"].as<int>();
+        if (doc["cs"].is<int>()) cfg.csPin = (uint8_t)doc["cs"].as<int>();
+        if (doc["dc"].is<int>()) cfg.dcPin = (uint8_t)doc["dc"].as<int>();
+        if (doc["busy"].is<int>()) cfg.busyPin = (uint8_t)doc["busy"].as<int>();
         if (doc["rotation"].is<int>()) cfg.rotation = (uint8_t)doc["rotation"].as<int>() & 3;
         settingsSave();
         reply("{\"ok\":true}", type);
