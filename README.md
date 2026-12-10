@@ -172,6 +172,39 @@ images (secure boot) would be the next step.
 
 ---
 
+## 1c. Two builds: standard and expansion board
+
+The firmware is published in two profiles. They differ only in the panel pin
+defaults; everything else is identical.
+
+| Profile | Panel pins (SCK / SDA / CS / DC / RES / BUSY) | Use |
+|---|---|---|
+| **standard** | 4 / 6 / 7 / 1 / 10 / 3 | plain wiring, the frame, the SuperMini |
+| **expansion** | 7 / 10 / 4 / 1 / 2 / 3 | ESP32-C3 expansion board with a WeAct 2.9" module |
+
+Build both (writes `dist/firmware-standard.bin` and `dist/firmware-expansion.bin`):
+
+```bash
+./tools/build.sh
+```
+
+Each release publishes both images and two manifests:
+
+* standard:  `https://ydrasil77.github.io/epaper-webframe/version-standard.json`
+* expansion: `https://ydrasil77.github.io/epaper-webframe/version-expansion.json`
+
+Set the matching manifest URL once in the board's *Firmware update* card. The
+profile is stored in NVS, so a board keeps its pin mapping, and a release updates
+it in place.
+
+Manual flash of one profile:
+
+```bash
+esptool --port /dev/ttyACM0 write-flash 0x10000 dist/firmware-expansion.bin
+```
+
+---
+
 ## 2. Build
 
 Tools used: Arduino CLI 1.5 or newer, core `esp32:esp32` **3.3.12**.
