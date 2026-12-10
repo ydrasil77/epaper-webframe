@@ -27,8 +27,17 @@ The panel always shows the Wi-Fi address in a footer, in every mode.
 | BAT | 0 | battery ADC (ADC1 channel 0) |
 
 These values were recovered from the original firmware image by disassembly
-(`SPI.begin(4, -1, 6, 7)` and the panel object constructor). They live in
-`config.h`; change them there if your board is wired differently.
+(`SPI.begin(4, -1, 6, 7)` and the panel object constructor). They are defaults
+only: every panel pin is a stored setting (`sck`, `mosi`, `cs`, `dc`, `rst`,
+`busy`) that can be changed from USB without a rebuild.
+
+Example that is verified on a WeAct 2.9" module on an ESP32-C3 expansion board:
+
+```
+sck 7   mosi 10   cs 4   dc 1   rst 2   busy 3
+```
+
+The frame uses `sck 4  mosi 6  cs 7  dc 1  rst 10  busy 3`.
 
 Controller: SSD1680 class (GDEM029C90), driver `GxEPD2_290_C90c`.
 
