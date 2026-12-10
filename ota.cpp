@@ -12,6 +12,7 @@
 #include <esp_partition.h>
 
 OtaState ota;
+static String s_fetchErr;
 
 static bool s_wantCheck = false;
 static bool s_wantInstall = false;
@@ -88,10 +89,11 @@ static bool fetchText(const String &url, String &body) {
     http.setConnectTimeout(8000);
     http.setTimeout(12000);
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-    if (!http.begin(client, url)) return false;
+    if (!http.begin(client, url)) { s_fetchErr = "begin https"; return false; }
     int code = http.GET();
     bool ok = (code == HTTP_CODE_OK);
     if (ok) body = http.getString();
+    else s_fetchErr = "https " + String(code);
     http.end();
     return ok;
   }
@@ -100,10 +102,11 @@ static bool fetchText(const String &url, String &body) {
   http.setConnectTimeout(8000);
   http.setTimeout(12000);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  if (!http.begin(client, url)) return false;
+  if (!http.begin(client, url)) { s_fetchErr = "begin http"; return false; }
   int code = http.GET();
   bool ok = (code == HTTP_CODE_OK);
   if (ok) body = http.getString();
+  else s_fetchErr = "http " + String(code);
   http.end();
   return ok;
 }
@@ -279,7 +282,7 @@ static void doCheck(bool install) {
 
   String body;
   if (!fetchText(cfg.otaUrl, body)) {
-    ota.error = "manifest download failed";
+    ota.error = s_fetchErr.length() ? s_fetchErr : "manifest download failed";
     ota.busy = false;
     return;
   }
