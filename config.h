@@ -5,7 +5,7 @@
 #pragma once
 
 #define FW_NAME "ePaper WebFrame"
-#define FW_VERSION "2.2.2"
+#define FW_VERSION "2.2.3"
 
 // ---- e-paper panel (SSD1680 class, 2.9", 296x128, black/white/red) ----------
 #define EPD_CS 7
