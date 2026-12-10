@@ -70,6 +70,18 @@ void settingsLoad() {
   cfg.csPin = prefs.getUChar("cs", EPD_CS);
   cfg.dcPin = prefs.getUChar("dc", EPD_DC);
   cfg.busyPin = prefs.getUChar("busy", EPD_BUSY);
+
+  // A build with a different panel profile adopts that profile's pins once.
+  uint8_t prof = prefs.getUChar("profile", 255);
+  if (prof != PANEL_PROFILE) {
+    cfg.sckPin = EPD_SCK;
+    cfg.mosiPin = EPD_MOSI;
+    cfg.csPin = EPD_CS;
+    cfg.dcPin = EPD_DC;
+    cfg.rstPin = EPD_RST;
+    cfg.busyPin = EPD_BUSY;
+    prefs.putUChar("profile", PANEL_PROFILE);
+  }
   strlcpy(cfg.place, prefs.getString("place", "").c_str(), sizeof(cfg.place));
   cfg.lat = prefs.getFloat("lat", 0.0f);
   cfg.lon = prefs.getFloat("lon", 0.0f);
@@ -116,6 +128,7 @@ void settingsSave() {
   prefs.putUChar("screen", cfg.screen);
   prefs.putUChar("rot", cfg.rotation);
   prefs.putUChar("rst", cfg.rstPin);
+  prefs.putUChar("profile", PANEL_PROFILE);
   prefs.putUChar("sck", cfg.sckPin);
   prefs.putUChar("mosi", cfg.mosiPin);
   prefs.putUChar("cs", cfg.csPin);

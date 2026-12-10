@@ -5,16 +5,34 @@
 #pragma once
 
 #define FW_NAME "ePaper WebFrame"
-#define FW_VERSION "2.2.3"
+#define FW_VERSION "2.3.0"
+
+// ---- panel profile --------------------------------------------------------
+// 0 = direct wiring (frame, SuperMini):  SDA 6, SCL 4, CS 7, DC 1, RST 10
+// 1 = ESP32-C3 expansion board:         SDA 10, SCL 7, CS 4, DC 1, RST 2
+// Select at build time with -DPANEL_PROFILE=1. The profile is stored, so a
+// board keeps its pins until it is flashed with the other profile.
+#ifndef PANEL_PROFILE
+#define PANEL_PROFILE 0
+#endif
 
 // ---- e-paper panel (SSD1680 class, 2.9", 296x128, black/white/red) ----------
+#if PANEL_PROFILE == 1
+#define EPD_CS 4
+#define EPD_DC 1
+#define EPD_RST 2
+#define EPD_BUSY 3
+#define EPD_SCK 7
+#define EPD_MOSI 10
+#else
 #define EPD_CS 7
 #define EPD_DC 1
 #define EPD_RST 10
 #define EPD_BUSY 3
 #define EPD_SCK 4
 #define EPD_MOSI 6
-#define EPD_PWR 8  // panel power switch, active HIGH
+#endif
+#define EPD_PWR 8  // panel power switch, active HIGH (unused on the expansion board)
 
 // ---- battery ---------------------------------------------------------------
 #define BAT_ADC_PIN 0
