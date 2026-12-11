@@ -66,11 +66,44 @@ so go back with the frame's command if you swap.
 
 1. On first boot it starts the access point `Finder-Setup` / `epaper123`
    (`http://192.168.4.1`).
-2. Enter your Wi-Fi there; the board restarts and joins it.
-3. Open its address (or `http://finder.local` if you add mDNS) and press
-   **FIND ME** — it plays the melody for 10 s.
-4. **Clap sensitivity**: the slider sets the peak level that counts as a clap.
+2. In **Wi-Fi**, press **Scan networks**, tap your network, type its password and
+   press **Join network**. The finder restarts and joins it.
+3. The finder keeps its own hotspot while it is joined, so `http://192.168.4.1`
+   always answers and the page is also at `http://finder.local` (or its IP) on
+   your home network.
+4. Press **FIND ME** — it plays the melody for 10 s. **STOP** silences it.
+5. **Clap sensitivity**: the slider sets the peak level that counts as a clap.
    Lower = more sensitive. Default 70.
+
+## Volume
+
+The **Volume** slider sets the level for every sound: melody, clap answer, low
+battery and the alarm. It is stored, so it survives a restart. **Test volume**
+plays two short tones at the current setting.
+
+The tones are generated at 12000 of 32767. At full scale the MAX98357A clips on
+USB power and sounds crackly; the volume control scales this further.
+
+## Wake alarm
+
+Set a time in **Wake alarm**, press **Set**, then **Alarm off / Alarm on**.
+The clock comes from the internet (NTP), using the UTC offset you choose in the
+drop-down. It needs the home network for the time; without internet the clock
+shows `--:--` and the alarm does not ring.
+
+* At the set time the wake sound plays in a loop. Upload any audio as the wake
+  sound; without a file it plays the built-in melody.
+* A clap stops the alarm, after a 2 second grace period so the alarm does not
+  stop on its own first note.
+* **STOP** on the page also stops it. The alarm gives up after 5 minutes.
+* The same minute does not ring twice; the next day rings again.
+
+## Sounds (upload)
+
+Three slots, all stored in flash: **Clap answer**, **Low battery**, **Wake
+sound**. Choose any audio file; the browser converts it to 16 kHz mono 16-bit
+PCM before upload, so no format support is needed on the device. Each slot has
+**Test** and **Clear**. Flash is about 1.4 MB, shown at the bottom of the card.
 
 ## Behaviour
 
@@ -78,7 +111,8 @@ so go back with the frame's command if you swap.
 * Melody amplitude is 12000 of 32767. At full scale (24000) the MAX98357A
   clips on USB power, which sounds crackly; keep it near this level.
 * USB test without the web page: send `f` on the serial port for the melody,
-  `t` for a single 1 kHz tone (2 s).
+  `t` for a single 1 kHz tone (2 s), `c` for the clap sound, `b` for the low
+  battery sound, `w` for the wake alarm, `s` to stop, `+` / `-` for volume.
   `python3 -c "import serial,time;s=serial.Serial('/dev/ttyACM0',115200);s.dtr=False;s.rts=False;s.write(b'f');time.sleep(1)"`
 * Web **FIND ME**: melody until the timer ends; the page shows *ringing*.
 * Clap: a peak above the threshold, at most every 3 s, starts a 10 s answer.
@@ -90,3 +124,5 @@ so go back with the frame's command if you swap.
 * No screen and no OTA yet; flash over USB.
 * The melody is generated on the device (sine tones), not speech. A spoken
   "I am here" would need a recorded sample in flash or a TTS service.
+* The alarm needs internet for the time. The microphone must be wired for the
+  clap stop; without it use **STOP**.

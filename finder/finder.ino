@@ -7,9 +7,12 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
+#include <ESPmDNS.h>
+#include <time.h>
 
 #include "config.h"
 #include "audio.h"
+#include "sounds.h"
 #include "page.h"
 
 WebServer server(80);
@@ -23,11 +26,34 @@ static uint32_t s_lastTrigger = 0;
 static int s_level = 0;
 static bool s_triggered = false;
 
+static int s_batPin = -1;        // -1 = disabled
+static uint16_t s_batMv = 3400;  // play the low-battery sound below this
+static uint32_t s_lastLowBat = 0;
+static int s_batNow = 0;
+
+// Wake alarm
+static bool s_alarmOn = false;
+static uint8_t s_alarmH = 7;
+static uint8_t s_alarmM = 0;
+static int8_t s_tz = 1;  // UTC offset in hours
+static bool s_waking = false;
+static bool s_wakeHasFile = false;
+static uint32_t s_wakeStart = 0;
+static uint32_t s_wakeUntil = 0;
+static uint32_t s_alarmDay = 0xFFFFFFFF;  // day-of-year the alarm last rang
+
 static void loadPrefs() {
   prefs.begin("finder", false);
   strlcpy(s_ssid, prefs.getString("ssid", "").c_str(), sizeof(s_ssid));
   strlcpy(s_pass, prefs.getString("pass", "").c_str(), sizeof(s_pass));
   s_threshold = prefs.getUChar("thr", DEFAULT_THRESHOLD);
+  s_batPin = (int8_t)prefs.getChar("batpin", -1);
+  s_batMv = prefs.getUShort("batmv", 3400);
+  audioSetVolume(prefs.getUChar("vol", 60));
+  s_alarmOn = prefs.getBool("alarmon", false);
+  s_alarmH = prefs.getUChar("alarmh", 7);
+  s_alarmM = prefs.getUChar("alarmm", 0);
+  s_tz = (int8_t)prefs.getChar("tz", 1);
   prefs.end();
 }
 
@@ -40,17 +66,96 @@ static void saveWifi(const char *ssid, const char *pass) {
   strlcpy(s_pass, pass, sizeof(s_pass));
 }
 
+static void startClock() {
+  configTime((long)s_tz * 3600L, 0, "pool.ntp.org", "time.google.com");
+}
+
 static void startWifi() {
+  // The device keeps its own hotspot at all times, and joins your home network
+  // at the same time. That way http://192.168.4.1 always answers, and the
+  // finder is also reachable on your network (and as finder.local).
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.setSleep(false);
+  WiFi.softAP(AP_SSID, AP_PASS);
+  delay(100);
+
   if (s_ssid[0]) {
-    WiFi.mode(WIFI_STA);
-    WiFi.setSleep(false);
     WiFi.begin(s_ssid, s_pass);
     uint32_t t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(100);
-    if (WiFi.status() == WL_CONNECTED) return;
+    if (WiFi.status() == WL_CONNECTED) {
+      if (MDNS.begin("finder")) MDNS.addService("http", "tcp", 80);
+    }
   }
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASS);
+}
+
+static bool timeReady() { return time(nullptr) > 1600000000; }
+
+static void stopSounds() {
+  s_playUntil = 0;
+  s_triggered = false;
+  if (s_waking) {
+    s_waking = false;
+    pcmClose();
+    Serial.println("wake: stopped");
+  }
+}
+
+// ---- wake alarm ----
+static void wakeStart() {
+  stopSounds();
+  s_waking = true;
+  s_wakeStart = millis();
+  s_wakeUntil = millis() + 5UL * 60UL * 1000UL;  // give up after 5 minutes
+  s_wakeHasFile = soundExists(SOUND_WAKE) && pcmOpen(SOUND_WAKE);
+  Serial.printf("wake: alarm (%s)\n", s_wakeHasFile ? "wake sound" : "built-in melody");
+}
+
+static void wakeStep() {
+  static int16_t mic[128];
+
+  if (s_wakeHasFile) {
+    if (pcmPlayChunk(SAMPLE_RATE * 60 / 1000) <= 0) {  // 60 ms per pass
+      pcmRewind();
+      pcmPlayChunk(SAMPLE_RATE * 60 / 1000);
+    }
+  } else {
+    beep(1200, 160, 12000);
+    silence(80);  // built-in fallback, ~240 ms per pass
+  }
+
+  // A clap stops the alarm, but not during the first 2 seconds.
+  if (millis() - s_wakeStart > 2000) {
+    int peak = micPeak(mic, 128, 10);
+    s_level = (int)((long)peak * 100 / 20000);
+    if (s_level > 100) s_level = 100;
+    uint32_t limit = (uint32_t)(20000L * s_threshold / 100);
+    if (peak > (int)limit && millis() - s_lastTrigger > 1000) {
+      s_lastTrigger = millis();
+      Serial.printf("wake: clap %d, stopped\n", peak);
+      stopSounds();
+      return;
+    }
+  }
+
+  if ((int32_t)(millis() - s_wakeUntil) >= 0) {
+    Serial.println("wake: timeout");
+    stopSounds();
+  }
+}
+
+static void checkAlarm() {
+  if (!s_alarmOn || s_waking) return;
+  time_t now = time(nullptr);
+  if (now < 1600000000) return;
+  struct tm t;
+  localtime_r(&now, &t);
+  uint32_t day = (uint32_t)t.tm_yday;
+  if (t.tm_hour == s_alarmH && t.tm_min == s_alarmM && s_alarmDay != day) {
+    s_alarmDay = day;
+    wakeStart();
+  }
 }
 
 static String statusJson() {
@@ -58,11 +163,37 @@ static String statusJson() {
   j += "\"name\":\"" FINDER_NAME "\",\"version\":\"" FINDER_VERSION "\"";
   j += ",\"ip\":\"" + (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("")) + "\"";
   j += ",\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0);
+  j += ",\"home\":\"" + String(s_ssid) + "\"";
+  j += ",\"ap\":\"" AP_SSID "\"";
   j += ",\"level\":" + String(s_level);
   j += ",\"threshold\":" + String(s_threshold);
-  j += ",\"playing\":" + String(s_playUntil > millis() ? "true" : "false");
+  j += ",\"playing\":" + String((s_playUntil > millis() || s_waking) ? "true" : "false");
+  j += ",\"waking\":" + String(s_waking ? "true" : "false");
   j += ",\"triggered\":" + String(s_triggered ? "true" : "false");
   j += ",\"audio\":" + String(audioOk() ? "true" : "false");
+  j += ",\"volume\":" + String(audioVolume());
+  j += ",\"clapSize\":" + String((unsigned)soundSize(SOUND_CLAP));
+  j += ",\"lowbatSize\":" + String((unsigned)soundSize(SOUND_LOWBAT));
+  j += ",\"wakeSize\":" + String((unsigned)soundSize(SOUND_WAKE));
+  j += ",\"fsUsed\":" + String((unsigned)LittleFS.usedBytes());
+  j += ",\"fsTotal\":" + String((unsigned)LittleFS.totalBytes());
+  j += ",\"batPin\":" + String(s_batPin);
+  j += ",\"batMv\":" + String(s_batMv);
+  j += ",\"batNow\":" + String(s_batNow);
+  j += ",\"alarmOn\":" + String(s_alarmOn ? "true" : "false");
+  j += ",\"alarmH\":" + String(s_alarmH);
+  j += ",\"alarmM\":" + String(s_alarmM);
+  j += ",\"tz\":" + String(s_tz);
+  char clk[8] = "--:--";
+  time_t now = time(nullptr);
+  if (now > 1600000000) {
+    struct tm t;
+    localtime_r(&now, &t);
+    snprintf(clk, sizeof(clk), "%02d:%02d", t.tm_hour, t.tm_min);
+  }
+  j += ",\"clock\":\"" + String(clk) + "\"";
+  j += ",\"timeOk\":" + String(timeReady() ? "true" : "false");
+  j += ",\"up\":" + String((unsigned)(millis() / 1000));
   j += "}";
   return j;
 }
@@ -78,7 +209,13 @@ static void handleFind() {
   uint16_t sec = server.hasArg("seconds") ? (uint16_t)server.arg("seconds").toInt() : DEFAULT_SECONDS;
   if (sec < 1) sec = 1;
   if (sec > 60) sec = 60;
+  stopSounds();
   s_playUntil = millis() + (uint32_t)sec * 1000UL;
+  sendJson("{\"ok\":true}");
+}
+
+static void handleStop() {
+  stopSounds();
   sendJson("{\"ok\":true}");
 }
 
@@ -92,6 +229,54 @@ static void handleThreshold() {
   sendJson("{\"ok\":true,\"threshold\":" + String(s_threshold) + "}");
 }
 
+static void handleVolume() {
+  if (server.hasArg("value")) {
+    audioSetVolume((uint8_t)constrain(server.arg("value").toInt(), 5, 100));
+    prefs.begin("finder", false);
+    prefs.putUChar("vol", audioVolume());
+    prefs.end();
+  }
+  sendJson("{\"ok\":true,\"volume\":" + String(audioVolume()) + "}");
+}
+
+// Hear the current volume: two short tones.
+static void handleVolumeTest() {
+  sendJson("{\"ok\":true,\"volume\":" + String(audioVolume()) + "}");
+  beep(880, 220, 12000);
+  silence(120);
+  beep(1175, 220, 12000);
+}
+
+static void handleAlarm() {
+  if (server.hasArg("on")) s_alarmOn = server.arg("on") == "1";
+  if (server.hasArg("h")) s_alarmH = (uint8_t)constrain(server.arg("h").toInt(), 0, 23);
+  if (server.hasArg("m")) s_alarmM = (uint8_t)constrain(server.arg("m").toInt(), 0, 59);
+  if (server.hasArg("tz")) {
+    s_tz = (int8_t)constrain(server.arg("tz").toInt(), -12, 14);
+    startClock();
+  }
+  prefs.begin("finder", false);
+  prefs.putBool("alarmon", s_alarmOn);
+  prefs.putUChar("alarmh", s_alarmH);
+  prefs.putUChar("alarmm", s_alarmM);
+  prefs.putChar("tz", s_tz);
+  prefs.end();
+  s_alarmDay = 0xFFFFFFFF;
+  // Enabling the alarm is also the moment to start the alarm sound now, if it
+  // is already past that minute today.
+  sendJson("{\"ok\":true,\"alarmOn\":" + String(s_alarmOn ? "true" : "false") + "}");
+}
+
+static void handleBattery() {
+  if (server.hasArg("pin")) s_batPin = (int8_t)server.arg("pin").toInt();
+  if (server.hasArg("mv")) s_batMv = (uint16_t)constrain(server.arg("mv").toInt(), 500, 5000);
+  prefs.begin("finder", false);
+  prefs.putChar("batpin", (int8_t)s_batPin);
+  prefs.putUShort("batmv", s_batMv);
+  prefs.end();
+  sendJson("{\"ok\":true}");
+}
+
 static void handleWifi() {
   if (!server.hasArg("ssid") || !server.arg("ssid").length()) {
     server.send(400, "application/json", "{\"error\":\"ssid missing\"}");
@@ -99,8 +284,128 @@ static void handleWifi() {
   }
   saveWifi(server.arg("ssid").c_str(), server.arg("pass").c_str());
   sendJson("{\"ok\":true}");
-  delay(200);
+  delay(300);
   ESP.restart();
+}
+
+// Wi-Fi scan: the phone shows the list, you tap a network, then type its password.
+static void handleScan() {
+  int n = WiFi.scanNetworks(false, true);
+  String j = "[";
+  int shown = 0;
+  for (int i = 0; i < n; i++) {
+    String ssid = WiFi.SSID(i);
+    if (!ssid.length()) continue;  // hidden or duplicate entry
+    bool dup = false;
+    for (int k = 0; k < i; k++) {
+      if (WiFi.SSID(k) == ssid) { dup = true; break; }
+    }
+    if (dup) continue;
+    ssid.replace("\\", "\\\\");
+    ssid.replace("\"", "\\\"");
+    if (shown++) j += ",";
+    j += "{\"ssid\":\"" + ssid + "\",\"rssi\":" + String(WiFi.RSSI(i)) +
+         ",\"enc\":" + String(WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "false" : "true") + "}";
+  }
+  j += "]";
+  WiFi.scanDelete();
+  sendJson(j);
+}
+
+static void handleForget() {
+  prefs.begin("finder", false);
+  prefs.remove("ssid");
+  prefs.remove("pass");
+  prefs.end();
+  sendJson("{\"ok\":true}");
+  delay(300);
+  ESP.restart();
+}
+
+// ---- sound upload (multipart, streamed to LittleFS) ----
+static const char *s_uploadPath = SOUND_CLAP;
+
+static const char *pathForUri() {
+  if (server.uri().endsWith("/lowbat")) return SOUND_LOWBAT;
+  if (server.uri().endsWith("/wake")) return SOUND_WAKE;
+  return SOUND_CLAP;
+}
+
+static void uploadStart() {
+  HTTPUpload &up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    s_uploadPath = pathForUri();
+    if (s_uploadFile) s_uploadFile.close();
+    s_uploadFile = LittleFS.open(s_uploadPath, "w");
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (s_uploadFile) s_uploadFile.write(up.buf, up.currentSize);
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (s_uploadFile) s_uploadFile.close();
+  }
+}
+
+static void uploadDone() {
+  bool ok = soundExists(s_uploadPath) && soundSize(s_uploadPath) > 0;
+  sendJson(ok ? "{\"ok\":true,\"size\":" + String((unsigned)soundSize(s_uploadPath)) + "}"
+              : String("{\"error\":\"upload failed\"}"));
+}
+
+static void handleSoundTest() {
+  const char *path = pathForUri();
+  if (!soundExists(path)) {
+    sendJson("{\"error\":\"no sound uploaded\"}");
+    return;
+  }
+  sendJson("{\"ok\":true}");
+  stopSounds();
+  playPcm(path);
+}
+
+static void handleSoundClear() {
+  LittleFS.remove(pathForUri());
+  sendJson("{\"ok\":true}");
+}
+
+static void handleSerial() {
+  while (Serial.available()) {
+    int c = Serial.read();
+    switch (c) {
+      case 'f': case 'F':
+        stopSounds();
+        s_playUntil = millis() + (uint32_t)DEFAULT_SECONDS * 1000UL;
+        Serial.println("find: melody");
+        break;
+      case 't': case 'T':
+        beep(1000, 2000, 12000);
+        Serial.println("test: tone");
+        break;
+      case 'c': case 'C':
+        Serial.println("test: clap sound");
+        playAnswerUntil(millis() + 3000);
+        break;
+      case 'b': case 'B':
+        Serial.println("test: low battery sound");
+        playLowBattery();
+        break;
+      case 'w': case 'W':
+        wakeStart();
+        break;
+      case 's': case 'S':
+        stopSounds();
+        Serial.println("stop");
+        break;
+      case '+':
+        audioSetVolume(audioVolume() + 10);
+        Serial.printf("volume %u\n", audioVolume());
+        break;
+      case '-':
+        audioSetVolume(audioVolume() - 10);
+        Serial.printf("volume %u\n", audioVolume());
+        break;
+      default:
+        break;
+    }
+  }
 }
 
 void setup() {
@@ -109,54 +414,77 @@ void setup() {
   Serial.printf("\n%s %s\n", FINDER_NAME, FINDER_VERSION);
 
   loadPrefs();
+  if (!soundBegin()) Serial.println("sounds: LittleFS mount failed");
   if (!audioBegin()) Serial.println("audio: I2S init failed");
 
   startWifi();
+  if (WiFi.status() == WL_CONNECTED) startClock();
   Serial.printf("Wi-Fi: %s\n", WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : AP_SSID);
 
   server.on("/", handleRoot);
   server.on("/api/status", HTTP_GET, []() { sendJson(statusJson()); });
   server.on("/api/find", HTTP_POST, handleFind);
+  server.on("/api/stop", HTTP_POST, handleStop);
   server.on("/api/threshold", HTTP_POST, handleThreshold);
+  server.on("/api/volume", HTTP_POST, handleVolume);
+  server.on("/api/test/volume", HTTP_POST, handleVolumeTest);
+  server.on("/api/alarm", HTTP_POST, handleAlarm);
+  server.on("/api/battery", HTTP_POST, handleBattery);
   server.on("/api/wifi", HTTP_POST, handleWifi);
+  server.on("/api/scan", HTTP_GET, handleScan);
+  server.on("/api/forget", HTTP_POST, handleForget);
+  server.on("/api/sound/clap", HTTP_POST, uploadDone, uploadStart);
+  server.on("/api/sound/lowbat", HTTP_POST, uploadDone, uploadStart);
+  server.on("/api/sound/wake", HTTP_POST, uploadDone, uploadStart);
+  server.on("/api/test/clap", HTTP_POST, handleSoundTest);
+  server.on("/api/test/lowbat", HTTP_POST, handleSoundTest);
+  server.on("/api/test/wake", HTTP_POST, handleSoundTest);
+  server.on("/api/clear/clap", HTTP_POST, handleSoundClear);
+  server.on("/api/clear/lowbat", HTTP_POST, handleSoundClear);
+  server.on("/api/clear/wake", HTTP_POST, handleSoundClear);
   server.onNotFound([]() { server.send(404, "application/json", "{\"error\":\"not found\"}"); });
   server.begin();
 
-  // A short chirp at boot tells you the speaker works.
-  beep(1200, 120, 20000);
+  beep(1200, 120, 12000);  // boot chirp confirms the speaker
 }
 
 void loop() {
   server.handleClient();
+  handleSerial();
 
-  // USB test trigger: send 'f' on the serial port to start the melody.
-  while (Serial.available()) {
-    int c = Serial.read();
-    if (c == 'f' || c == 'F') {
-      s_playUntil = millis() + (uint32_t)DEFAULT_SECONDS * 1000UL;
-      Serial.println("find: melody");
-    } else if (c == 't' || c == 'T') {
-      Serial.println("test: 1 kHz tone");
-      beep(1000, 2000, 12000);
-      Serial.println("test: done");
-    }
+  if (s_waking) {
+    wakeStep();
+    return;
   }
 
   if (s_playUntil > millis()) {
     s_triggered = false;
-    playFind(1);  // one melody cycle per pass; the loop keeps serving the page
+    playAnswerUntil(millis() + 250);  // short slice, keeps the web page alive
     return;
   }
 
-  // Listen for a clap: a loud peak after a quiet moment.
+  checkAlarm();
+
+  // Battery check every 30 s
+  static uint32_t lastBat = 0;
+  if (s_batPin >= 0 && millis() - lastBat > 30000UL) {
+    lastBat = millis();
+    s_batNow = (int)analogReadMilliVolts((uint8_t)s_batPin);
+    if (s_batNow > 0 && s_batNow < (int)s_batMv && millis() - s_lastLowBat > 30UL * 60UL * 1000UL) {
+      s_lastLowBat = millis();
+      Serial.printf("battery low: %d mV\n", s_batNow);
+      playLowBattery();
+    }
+  }
+
+  // Listen for a clap
   static int16_t buf[256];
   int peak = micPeak(buf, 256, 20);
   s_level = (int)((long)peak * 100 / 20000);
   if (s_level > 100) s_level = 100;
 
   uint32_t limit = (uint32_t)(20000L * s_threshold / 100);
-  bool loud = peak > (int)limit;
-  if (loud && millis() - s_lastTrigger > 3000) {
+  if (peak > (int)limit && millis() - s_lastTrigger > 3000) {
     s_lastTrigger = millis();
     s_triggered = true;
     s_playUntil = millis() + (uint32_t)DEFAULT_SECONDS * 1000UL;

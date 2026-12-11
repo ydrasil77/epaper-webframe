@@ -42,7 +42,15 @@ static inline bool audioBegin() {
 
 static inline bool audioOk() { return s_audioOk; }
 
-// One sine tone. amp is the peak amplitude (0..32000).
+// Master volume, 5..100 %. It scales every sound: tones and uploaded files.
+// Default 60 keeps the MAX98357A below clipping on USB power.
+static uint8_t s_volume = 60;
+
+static inline void audioSetVolume(uint8_t v) { s_volume = v < 5 ? 5 : (v > 100 ? 100 : v); }
+static inline uint8_t audioVolume() { return s_volume; }
+static inline int audioScale(int32_t sample) { return (int)((sample * (int32_t)s_volume) / 100); }
+
+// One sine tone. amp is the peak amplitude (0..32000) before the volume.
 static inline void beep(uint16_t freq, uint16_t ms, int16_t amp) {
   if (!s_audioOk) return;
   const int N = 256;
@@ -60,7 +68,7 @@ static inline void beep(uint16_t freq, uint16_t ms, int16_t amp) {
       float g = 1.0f;
       if (pos < fade) g = (float)pos / (float)fade;
       else if (pos > total - fade) g = (float)(total - pos) / (float)fade;
-      buf[i] = (int16_t)(sinf(phase) * amp * g);
+      buf[i] = (int16_t)audioScale((int32_t)(sinf(phase) * amp * g));
       phase += step;
       if (phase > 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
     }
