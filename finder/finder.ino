@@ -129,6 +129,19 @@ void setup() {
 void loop() {
   server.handleClient();
 
+  // USB test trigger: send 'f' on the serial port to start the melody.
+  while (Serial.available()) {
+    int c = Serial.read();
+    if (c == 'f' || c == 'F') {
+      s_playUntil = millis() + (uint32_t)DEFAULT_SECONDS * 1000UL;
+      Serial.println("find: melody");
+    } else if (c == 't' || c == 'T') {
+      Serial.println("test: 1 kHz tone");
+      beep(1000, 2000, 12000);
+      Serial.println("test: done");
+    }
+  }
+
   if (s_playUntil > millis()) {
     s_triggered = false;
     playFind(1);  // one melody cycle per pass; the loop keeps serving the page

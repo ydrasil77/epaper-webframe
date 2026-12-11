@@ -75,6 +75,11 @@ so go back with the frame's command if you swap.
 ## Behaviour
 
 * Boot: a short chirp confirms the speaker.
+* Melody amplitude is 12000 of 32767. At full scale (24000) the MAX98357A
+  clips on USB power, which sounds crackly; keep it near this level.
+* USB test without the web page: send `f` on the serial port for the melody,
+  `t` for a single 1 kHz tone (2 s).
+  `python3 -c "import serial,time;s=serial.Serial('/dev/ttyACM0',115200);s.dtr=False;s.rts=False;s.write(b'f');time.sleep(1)"`
 * Web **FIND ME**: melody until the timer ends; the page shows *ringing*.
 * Clap: a peak above the threshold, at most every 3 s, starts a 10 s answer.
 * While ringing the microphone is not analysed, so the device does not retrigger

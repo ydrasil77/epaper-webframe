@@ -50,15 +50,23 @@ static inline void beep(uint16_t freq, uint16_t ms, int16_t amp) {
   float phase = 0;
   float step = 2.0f * (float)M_PI * freq / SAMPLE_RATE;
   uint32_t total = (uint32_t)SAMPLE_RATE * ms / 1000;
-  for (uint32_t done = 0; done < total; done += N) {
+  uint32_t fade = SAMPLE_RATE / 200;  // 5 ms fade in/out, avoids clicks
+  if (fade > total / 2) fade = total / 2;
+  uint32_t done = 0;
+  while (done < total) {
     int n = (total - done) < N ? (total - done) : N;
     for (int i = 0; i < n; i++) {
-      buf[i] = (int16_t)(sinf(phase) * amp);
+      uint32_t pos = done + i;
+      float g = 1.0f;
+      if (pos < fade) g = (float)pos / (float)fade;
+      else if (pos > total - fade) g = (float)(total - pos) / (float)fade;
+      buf[i] = (int16_t)(sinf(phase) * amp * g);
       phase += step;
       if (phase > 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
     }
     size_t written = 0;
     i2s_channel_write(s_tx, buf, n * sizeof(int16_t), &written, portMAX_DELAY);
+    done += n;
   }
 }
 
@@ -78,11 +86,11 @@ static inline void silence(uint16_t ms) {
 static inline void playFind(uint16_t seconds) {
   uint32_t until = millis() + (uint32_t)seconds * 1000UL;
   while (millis() < until) {
-    beep(880, 180, 24000);
+    beep(880, 180, 12000);
     silence(90);
-    beep(1175, 180, 24000);
+    beep(1175, 180, 12000);
     silence(90);
-    beep(1568, 320, 24000);
+    beep(1568, 320, 12000);
     silence(500);
   }
 }
