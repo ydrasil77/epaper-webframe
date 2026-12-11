@@ -119,7 +119,7 @@ $('thr').oninput=()=>$('thrv').textContent=$('thr').value;
 
 $('vol').oninput=()=>$('volv').textContent=$('vol').value+' %';
 $('volSave').onclick=()=>post('/api/volume',new URLSearchParams({value:$('vol').value}));
-$('volTest').onclick=()=>post('/api/test/volume',new URLSearchParams({value:$('vol').value}));
+$('volTest').onclick=()=>post('/api/test/volume',new URLSearchParams({value:$('vol').value})).then(poll);
 
 // Alarm
 let alarmOn=false;
@@ -189,9 +189,9 @@ async function upload(kind,input){
 $('clapUp').onclick=()=>upload('clap','clapFile');
 $('lowUp').onclick=()=>upload('lowbat','lowFile');
 $('wakeUp').onclick=()=>upload('wake','wakeFile');
-$('clapTest').onclick=()=>post('/api/test/clap');
-$('lowTest').onclick=()=>post('/api/test/lowbat');
-$('wakeTest').onclick=()=>post('/api/test/wake');
+$('clapTest').onclick=()=>post('/api/test/clap').then(poll);
+$('lowTest').onclick=()=>post('/api/test/lowbat').then(poll);
+$('wakeTest').onclick=()=>post('/api/test/wake').then(poll);
 $('clapClr').onclick=()=>post('/api/clear/clap').then(poll);
 $('lowClr').onclick=()=>post('/api/clear/lowbat').then(poll);
 $('wakeClr').onclick=()=>post('/api/clear/wake').then(poll);
@@ -207,7 +207,10 @@ function fillPins(sel){
 }
 const secs=n=>Math.round(n/2/16000*10)/10+' s';
 
+let pollBusy=false;
 async function poll(){
+  if(pollBusy)return;
+  pollBusy=true;
   try{
     const s=await (await fetch('/api/status')).json();
     $('state').textContent=s.waking?'WAKE ALARM':(s.playing?'ringing':(s.triggered?'clap heard':'idle'));
@@ -237,6 +240,7 @@ async function poll(){
       : 'no home network yet  |  setup hotspot on 192.168.4.1';
     $('info').textContent=s.name+' '+s.version+(s.audio?'':' | audio init failed');
   }catch(e){}
+  finally{pollBusy=false;}
 }
 poll();setInterval(poll,1000);
 </script></main></body></html>)HTML";

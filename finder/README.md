@@ -79,7 +79,7 @@ so go back with the frame's command if you swap.
 
 The **Volume** slider sets the level for every sound: melody, clap answer, low
 battery and the alarm. It is stored, so it survives a restart. **Test volume**
-plays two short tones at the current setting.
+plays the melody for two seconds at the current setting.
 
 The tones are generated at 12000 of 32767. At full scale the MAX98357A clips on
 USB power and sounds crackly; the volume control scales this further.
@@ -97,6 +97,13 @@ shows `--:--` and the alarm does not ring.
   stop on its own first note.
 * **STOP** on the page also stops it. The alarm gives up after 5 minutes.
 * The same minute does not ring twice; the next day rings again.
+
+## Responsiveness
+
+Playback runs in 60 ms slices from the main loop, not in one blocking call. The
+web page keeps answering in about 50 ms while a sound rings, so **STOP** and the
+other buttons work at once. The page also skips a poll when the previous one is
+still running, so requests cannot pile up.
 
 ## Sounds (upload)
 

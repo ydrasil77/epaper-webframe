@@ -2,7 +2,7 @@
 #pragma once
 
 #define FINDER_NAME "Finder"
-#define FINDER_VERSION "1.1.0"
+#define FINDER_VERSION "1.1.1"
 
 // I2S pins on the ESP32-C3 expansion board (shared clock for amp and mic).
 #define PIN_BCLK 4   // to MAX98357A BCLK and INMP441 SCK

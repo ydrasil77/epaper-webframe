@@ -90,19 +90,6 @@ static inline void silence(uint16_t ms) {
   }
 }
 
-// Loud "here I am" melody, repeated for the requested number of seconds.
-static inline void playFind(uint16_t seconds) {
-  uint32_t until = millis() + (uint32_t)seconds * 1000UL;
-  while (millis() < until) {
-    beep(880, 180, 12000);
-    silence(90);
-    beep(1175, 180, 12000);
-    silence(90);
-    beep(1568, 320, 12000);
-    silence(500);
-  }
-}
-
 // Read one block from the microphone and return the peak amplitude.
 static inline int micPeak(int16_t *buf, int n, uint32_t timeoutMs) {
   if (!s_audioOk) return 0;

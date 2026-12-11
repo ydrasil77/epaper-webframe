@@ -42,6 +42,55 @@ static uint32_t s_wakeStart = 0;
 static uint32_t s_wakeUntil = 0;
 static uint32_t s_alarmDay = 0xFFFFFFFF;  // day-of-year the alarm last rang
 
+// Answer playback: one short slice per loop pass, so the web server stays
+// responsive while a sound rings.
+static bool s_forceMelody = false;  // the volume test plays tones, not the file
+static bool s_onceOn = false;       // play one uploaded file once
+static uint8_t s_seqIndex = 0;
+static int16_t s_seqLeft = 0;
+static float s_melPhase = 0;
+
+struct MelodyStep {
+  uint16_t freq;  // 0 = pause
+  uint16_t ms;
+};
+static const MelodyStep MELODY[] = {{880, 180}, {0, 90}, {1175, 180}, {0, 90}, {1568, 320}, {0, 500}};
+static const uint8_t MELODY_LEN = sizeof(MELODY) / sizeof(MELODY[0]);
+
+static void startMelody() {
+  s_seqIndex = 0;
+  s_seqLeft = MELODY[0].ms;
+  s_melPhase = 0;
+}
+
+// Write ms milliseconds of the current melody step, keeping the phase.
+static void melodySlice(int ms) {
+  const MelodyStep &t = MELODY[s_seqIndex];
+  int total = SAMPLE_RATE * ms / 1000;
+  int16_t buf[256];
+  int done = 0;
+  while (done < total) {
+    int n = (total - done) < 256 ? (total - done) : 256;
+    for (int i = 0; i < n; i++) {
+      float v = 0;
+      if (t.freq) {
+        v = sinf(s_melPhase) * 12000.0f;
+        s_melPhase += 2.0f * (float)M_PI * t.freq / SAMPLE_RATE;
+        if (s_melPhase > 2.0f * (float)M_PI) s_melPhase -= 2.0f * (float)M_PI;
+      }
+      buf[i] = (int16_t)audioScale((int32_t)v);
+    }
+    size_t written = 0;
+    i2s_channel_write(s_tx, buf, n * sizeof(int16_t), &written, portMAX_DELAY);
+    done += n;
+  }
+  s_seqLeft -= ms;
+  if (s_seqLeft <= 0) {
+    s_seqIndex = (uint8_t)((s_seqIndex + 1) % MELODY_LEN);
+    s_seqLeft = MELODY[s_seqIndex].ms;
+  }
+}
+
 static void loadPrefs() {
   prefs.begin("finder", false);
   strlcpy(s_ssid, prefs.getString("ssid", "").c_str(), sizeof(s_ssid));
@@ -95,10 +144,63 @@ static bool timeReady() { return time(nullptr) > 1600000000; }
 static void stopSounds() {
   s_playUntil = 0;
   s_triggered = false;
+  s_forceMelody = false;
+  s_onceOn = false;
+  pcmClose();
   if (s_waking) {
     s_waking = false;
-    pcmClose();
     Serial.println("wake: stopped");
+  }
+}
+
+// One 60 ms slice of the ringing answer: the uploaded clap sound, or the melody.
+static void answerStep() {
+  if (!s_forceMelody && soundExists(SOUND_CLAP)) {
+    if (!pcmIsOpen() && !pcmOpen(SOUND_CLAP)) { startMelody(); return; }
+    if (pcmPlayChunk(SAMPLE_RATE * 60 / 1000) <= 0) pcmRewind();
+    return;
+  }
+  int ms = s_seqLeft < 60 ? s_seqLeft : 60;
+  melodySlice(ms);
+}
+
+// One 60 ms slice of a single uploaded file (the Test buttons).
+static void onceStep() {
+  if (!pcmIsOpen()) { s_onceOn = false; return; }
+  if (pcmPlayChunk(SAMPLE_RATE * 60 / 1000) <= 0) {
+    pcmClose();
+    s_onceOn = false;
+  }
+}
+
+// Play one uploaded file once; fall back to the melody when it is missing.
+static void playOnce(const char *path) {
+  stopSounds();
+  if (soundExists(path) && pcmOpen(path)) {
+    s_onceOn = true;
+  } else {
+    s_forceMelody = true;
+    startMelody();
+    s_playUntil = millis() + 1500;
+  }
+}
+
+// Ring the answer for the given number of seconds.
+static void startAnswer(uint16_t seconds) {
+  stopSounds();
+  s_forceMelody = false;
+  startMelody();
+  s_playUntil = millis() + (uint32_t)seconds * 1000UL;
+}
+
+static void lowBatterySound() {
+  stopSounds();
+  if (soundExists(SOUND_LOWBAT) && pcmOpen(SOUND_LOWBAT)) {
+    s_onceOn = true;
+  } else {
+    beep(660, 200, 12000);
+    silence(120);
+    beep(660, 200, 12000);
   }
 }
 
@@ -209,8 +311,7 @@ static void handleFind() {
   uint16_t sec = server.hasArg("seconds") ? (uint16_t)server.arg("seconds").toInt() : DEFAULT_SECONDS;
   if (sec < 1) sec = 1;
   if (sec > 60) sec = 60;
-  stopSounds();
-  s_playUntil = millis() + (uint32_t)sec * 1000UL;
+  startAnswer(sec);
   sendJson("{\"ok\":true}");
 }
 
@@ -239,12 +340,13 @@ static void handleVolume() {
   sendJson("{\"ok\":true,\"volume\":" + String(audioVolume()) + "}");
 }
 
-// Hear the current volume: two short tones.
+// Hear the current volume: the melody for two seconds, non-blocking.
 static void handleVolumeTest() {
+  stopSounds();
+  s_forceMelody = true;
+  startMelody();
+  s_playUntil = millis() + 2000;
   sendJson("{\"ok\":true,\"volume\":" + String(audioVolume()) + "}");
-  beep(880, 220, 12000);
-  silence(120);
-  beep(1175, 220, 12000);
 }
 
 static void handleAlarm() {
@@ -356,9 +458,8 @@ static void handleSoundTest() {
     sendJson("{\"error\":\"no sound uploaded\"}");
     return;
   }
+  playOnce(path);
   sendJson("{\"ok\":true}");
-  stopSounds();
-  playPcm(path);
 }
 
 static void handleSoundClear() {
@@ -371,8 +472,7 @@ static void handleSerial() {
     int c = Serial.read();
     switch (c) {
       case 'f': case 'F':
-        stopSounds();
-        s_playUntil = millis() + (uint32_t)DEFAULT_SECONDS * 1000UL;
+        startAnswer(DEFAULT_SECONDS);
         Serial.println("find: melody");
         break;
       case 't': case 'T':
@@ -381,11 +481,11 @@ static void handleSerial() {
         break;
       case 'c': case 'C':
         Serial.println("test: clap sound");
-        playAnswerUntil(millis() + 3000);
+        playOnce(SOUND_CLAP);
         break;
       case 'b': case 'B':
         Serial.println("test: low battery sound");
-        playLowBattery();
+        lowBatterySound();
         break;
       case 'w': case 'W':
         wakeStart();
@@ -457,9 +557,13 @@ void loop() {
     return;
   }
 
+  if (s_onceOn) {
+    onceStep();
+    return;
+  }
+
   if (s_playUntil > millis()) {
-    s_triggered = false;
-    playAnswerUntil(millis() + 250);  // short slice, keeps the web page alive
+    answerStep();
     return;
   }
 
@@ -473,7 +577,7 @@ void loop() {
     if (s_batNow > 0 && s_batNow < (int)s_batMv && millis() - s_lastLowBat > 30UL * 60UL * 1000UL) {
       s_lastLowBat = millis();
       Serial.printf("battery low: %d mV\n", s_batNow);
-      playLowBattery();
+      lowBatterySound();
     }
   }
 
@@ -486,8 +590,8 @@ void loop() {
   uint32_t limit = (uint32_t)(20000L * s_threshold / 100);
   if (peak > (int)limit && millis() - s_lastTrigger > 3000) {
     s_lastTrigger = millis();
+    startAnswer(DEFAULT_SECONDS);
     s_triggered = true;
-    s_playUntil = millis() + (uint32_t)DEFAULT_SECONDS * 1000UL;
     Serial.printf("clap: peak %d, threshold %u\n", peak, (unsigned)limit);
   }
 }
