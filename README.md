@@ -172,6 +172,14 @@ images (secure boot) would be the next step.
 
 ---
 
+## 1b-bis. Finder build (no screen)
+
+`finder/` is a separate sketch for a keychain finder: MAX98357A speaker +
+INMP441 microphone, no e-paper. It answers a phone button or a clap. Wiring,
+build and use: `finder/README.md`.
+
+---
+
 ## 1c. Two builds: standard and expansion board
 
 The firmware is published in two profiles. They differ only in the panel pin
